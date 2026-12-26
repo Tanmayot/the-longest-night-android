@@ -31,8 +31,8 @@ fi
   --manifest "$APP_DIR/AndroidManifest.xml" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.0.1" \
   -A "$APP_DIR/assets" \
   -0 .mp3 -0 .bin -0 .webp -0 .woff2 -0 .jpg \
   --java "$BUILD/gen" \
@@ -65,6 +65,9 @@ fi
 
 APK_OUT="$OUT/TheLongestNight-android-debug.apk"
 "$BT/apksigner" sign \
+  --v1-signing-enabled true \
+  --v2-signing-enabled true \
+  --v3-signing-enabled true \
   --ks "$KEYSTORE" \
   --ks-pass pass:android \
   --key-pass pass:android \

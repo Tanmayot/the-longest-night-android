@@ -10,56 +10,97 @@ import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
 
+    private static final String TAG = "TheLongestNight";
     private static final String ASSET_HOST = "appassets.androidplatform.net";
+    private FrameLayout rootLayout;
     private WebView webView;
     private long lastBackAt = 0L;
+    private boolean safeReloadAttempted = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowManager.LayoutParams lp = window.getAttributes();
-            lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            window.setAttributes(lp);
+        rootLayout = new FrameLayout(this);
+        rootLayout.setBackgroundColor(Color.parseColor("#05070c"));
+        setContentView(rootLayout);
+
+        try {
+            Window window = getWindow();
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Window setup warning", t);
         }
-        hideSystemBars();
 
-        webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#05070c"));
-        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.setHorizontalScrollBarEnabled(false);
-        webView.setVerticalScrollBarEnabled(false);
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        setContentView(webView);
+        rootLayout.post(this::hideSystemBars);
 
-        WebSettings settings = webView.getSettings();
+        try {
+            initWebView("https://" + ASSET_HOST + "/www/index.html");
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to initialize WebView", t);
+            showErrorScreen("Unable to start the game WebView on this device.", t);
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void initWebView(String startUrl) {
+        if (webView != null) {
+            rootLayout.removeView(webView);
+            try {
+                webView.destroy();
+            } catch (Throwable ignored) {
+            }
+            webView = null;
+        }
+
+        WebView wv = new WebView(this);
+        wv.setBackgroundColor(Color.parseColor("#05070c"));
+        wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        wv.setHorizontalScrollBarEnabled(false);
+        wv.setVerticalScrollBarEnabled(false);
+        // Do NOT force View.LAYER_TYPE_HARDWARE on WebView: it creates an extra offscreen FBO
+        // layer that can crash Chromium's GPU compositor on low-RAM Android devices running WebGL2.
+        WebView.setWebContentsDebuggingEnabled(true);
+
+        WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
@@ -75,8 +116,18 @@ public class MainActivity extends Activity {
             settings.setSafeBrowsingEnabled(false);
         }
 
-        webView.setWebChromeClient(new WebChromeClient());
-        webView.setWebViewClient(new WebViewClient() {
+        wv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+                if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    Log.e(TAG, consoleMessage.sourceId() + ":" + consoleMessage.lineNumber()
+                            + " " + consoleMessage.message());
+                }
+                return super.onConsoleMessage(consoleMessage);
+            }
+        });
+
+        wv.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -85,15 +136,14 @@ public class MainActivity extends Activity {
                 }
                 String path = uri.getPath();
                 if (path == null || !path.startsWith("/www/")) {
-                    return null;
+                    return emptyResponse(404, "Not Found");
                 }
                 String rel = path.substring("/www/".length());
                 if (rel.isEmpty() || rel.endsWith("/")) {
                     rel += "index.html";
                 }
-                // Guard against path traversal
                 if (rel.contains("..")) {
-                    return null;
+                    return emptyResponse(403, "Forbidden");
                 }
                 String assetPath = "www/" + rel;
                 try {
@@ -101,20 +151,83 @@ public class MainActivity extends Activity {
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Access-Control-Allow-Origin", "*");
                     headers.put("Cache-Control", "no-store");
-                    return new WebResourceResponse(mimeOf(assetPath), "utf-8", 200, "OK", headers, stream);
+                    String mime = mimeOf(assetPath);
+                    String encoding = isTextMime(mime) ? "utf-8" : null;
+                    return new WebResourceResponse(mime, encoding, 200, "OK", headers, stream);
                 } catch (IOException e) {
-                    return null;
+                    return emptyResponse(404, "Not Found");
                 }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Log.e(TAG, "WebView render process gone (didCrash="
+                        + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail != null && detail.didCrash()) + ")");
+                if (!safeReloadAttempted) {
+                    safeReloadAttempted = true;
+                    runOnUiThread(() -> {
+                        try {
+                            Toast.makeText(MainActivity.this,
+                                    "Graphics reset detected — switching to Ultra Low safe mode...",
+                                    Toast.LENGTH_SHORT).show();
+                            initWebView("https://" + ASSET_HOST + "/www/index.html?q=ultralow&noworker=1");
+                        } catch (Throwable t) {
+                            showErrorScreen("WebView graphics renderer crashed.", t);
+                        }
+                    });
+                    return true;
+                }
+                runOnUiThread(() -> showErrorScreen(
+                        "Android System WebView graphics renderer stopped (possible low GPU memory / WebGL2 driver limit).",
+                        null));
+                return true;
             }
         });
 
-        webView.addJavascriptInterface(new AndroidBridge(this), "AndroidBridge");
-        webView.loadUrl("https://" + ASSET_HOST + "/www/index.html");
+        wv.addJavascriptInterface(new AndroidBridge(this), "AndroidBridge");
+        rootLayout.addView(wv, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        webView = wv;
+        wv.loadUrl(startUrl);
+    }
+
+    private void showErrorScreen(String summary, Throwable t) {
+        if (rootLayout == null) return;
+        rootLayout.removeAllViews();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#0b0d14"));
+        TextView tv = new TextView(this);
+        tv.setTextColor(Color.parseColor("#f2d6b3"));
+        tv.setTextSize(14f);
+        int pad = 40;
+        tv.setPadding(pad, pad, pad, pad);
+        StringBuilder sb = new StringBuilder();
+        sb.append("The Longest Night - Startup Diagnostics\n\n");
+        sb.append(summary).append("\n\n");
+        sb.append("Android SDK: ").append(Build.VERSION.SDK_INT)
+          .append(" (").append(Build.MODEL).append(")\n\n");
+        if (t != null) {
+            StringWriter sw = new StringWriter();
+            t.printStackTrace(new PrintWriter(sw));
+            sb.append(sw.toString());
+        }
+        tv.setText(sb.toString());
+        scroll.addView(tv);
+        rootLayout.addView(scroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (webView == null) {
+            finish();
+            return;
+        }
         webView.evaluateJavascript(
                 "(function(){"
                         + "var g=window.GAME&&window.GAME.G;"
@@ -151,12 +264,15 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (webView != null) {
-            webView.evaluateJavascript(
-                    "try{window.GAME&&window.GAME.G&&window.GAME.G.setPaused&&window.GAME.G.setPaused(true)}catch(e){}",
-                    null
-            );
-            webView.onPause();
-            webView.pauseTimers();
+            try {
+                webView.evaluateJavascript(
+                        "try{window.GAME&&window.GAME.G&&window.GAME.G.setPaused&&window.GAME.G.setPaused(true)}catch(e){}",
+                        null
+                );
+                webView.onPause();
+                webView.pauseTimers();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -164,16 +280,24 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) {
-            webView.resumeTimers();
-            webView.onResume();
+            try {
+                webView.resumeTimers();
+                webView.onResume();
+            } catch (Throwable ignored) {
+            }
         }
-        hideSystemBars();
+        if (rootLayout != null) {
+            rootLayout.post(this::hideSystemBars);
+        }
     }
 
     @Override
     protected void onDestroy() {
         if (webView != null) {
-            webView.destroy();
+            try {
+                webView.destroy();
+            } catch (Throwable ignored) {
+            }
             webView = null;
         }
         super.onDestroy();
@@ -181,23 +305,48 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController ctrl = getWindow().getInsetsController();
-            if (ctrl != null) {
-                ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                ctrl.hide(WindowInsets.Type.systemBars());
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                getWindow().setDecorFitsSystemWindows(false);
+                WindowInsetsController ctrl = getWindow().getInsetsController();
+                if (ctrl != null) {
+                    ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    ctrl.hide(WindowInsets.Type.systemBars());
+                }
+            } else {
+                View decor = getWindow().getDecorView();
+                if (decor != null) {
+                    decor.setSystemUiVisibility(
+                            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    );
+                }
             }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN
-            );
+        } catch (Throwable t) {
+            Log.w(TAG, "hideSystemBars warning", t);
         }
+    }
+
+    private static WebResourceResponse emptyResponse(int statusCode, String reason) {
+        return new WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                statusCode,
+                reason,
+                new HashMap<>(),
+                new ByteArrayInputStream(new byte[0])
+        );
+    }
+
+    private static boolean isTextMime(String mime) {
+        return mime.startsWith("text/")
+                || "application/javascript".equals(mime)
+                || "application/json".equals(mime)
+                || "image/svg+xml".equals(mime);
     }
 
     private static String mimeOf(String path) {
@@ -224,31 +373,36 @@ public class MainActivity extends Activity {
     }
 
     private static class AndroidBridge {
-        private final Vibrator vibrator;
+        private Vibrator vibrator;
 
         @SuppressWarnings("deprecation")
         AndroidBridge(Context context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager mgr = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                this.vibrator = mgr != null ? mgr.getDefaultVibrator() : null;
-            } else {
-                this.vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    VibratorManager mgr = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                    this.vibrator = mgr != null ? mgr.getDefaultVibrator() : null;
+                } else {
+                    this.vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                }
+            } catch (Throwable ignored) {
+                this.vibrator = null;
             }
         }
 
         @JavascriptInterface
         @SuppressWarnings("deprecation")
         public void vibrate(int ms, int amplitude) {
-            if (vibrator == null || !vibrator.hasVibrator()) return;
-            long dur = Math.max(10L, Math.min(250L, ms));
-            int amp = Math.max(1, Math.min(255, amplitude));
+            if (vibrator == null) return;
             try {
+                if (!vibrator.hasVibrator()) return;
+                long dur = Math.max(10L, Math.min(250L, ms));
+                int amp = Math.max(1, Math.min(255, amplitude));
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     vibrator.vibrate(VibrationEffect.createOneShot(dur, amp));
                 } else {
                     vibrator.vibrate(dur);
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             }
         }
     }

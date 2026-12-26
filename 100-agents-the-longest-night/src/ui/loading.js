@@ -37,6 +37,8 @@ root.append(canvas, msg);
 document.body.append(root);
 
 // The drawing happens in a worker, so it stays smooth while the page is busy; without that, here; without WebGL, not at all.
+const isMob = typeof navigator !== 'undefined' && /Android|Mobile|iPhone|iPad/i.test(navigator.userAgent || '');
+const hasTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || isMob);
 let desk = null;
 function drawHere(why) {
   if (why) { const c = document.createElement('canvas'); canvas.replaceWith(c); canvas = c; }
@@ -45,7 +47,7 @@ function drawHere(why) {
   resize();
 }
 function drawAside() {
-  if (typeof Worker === 'undefined' || !canvas.transferControlToOffscreen || new URLSearchParams(location.search).has('noworker')) return drawHere();
+  if (isMob || typeof Worker === 'undefined' || !canvas.transferControlToOffscreen || new URLSearchParams(location.search).has('noworker')) return drawHere();
   let worker, dead = false;
   const giveUp = (why) => { if (dead || !alive) return; dead = true; try { worker?.terminate(); } catch { /* gone */ } drawHere(why || 'worker'); };
   try {
@@ -74,8 +76,6 @@ const self = { phase, phaseAt, write: 0, target, aim, shake };          // what 
 let waitResolve = null, letter = null, G = null, heldAtStart = null, labels = null;
 import('../text.js').then((m) => { labels = m.LOADING; }).catch(() => {});
 
-const isMob = typeof navigator !== 'undefined' && /Android|Mobile|iPhone|iPad/i.test(navigator.userAgent || '');
-const hasTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || isMob);
 // ---------------------------------------------------------------- size
 function resize() {
   const dpr = isMob ? 0.9 : Math.min(window.devicePixelRatio || 1, 1.5);
