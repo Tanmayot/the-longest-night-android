@@ -81,7 +81,8 @@ export default function create(G) {
       bone = G.playerBody?.bones?.chest || null; if (bone) bone.add(mesh);
       const setFur = (e) => {
         const t = e?.q?.tier || G.qualityCtl?.q?.tier || G.quality;
-        mesh.geometry.setDrawRange(0, t === 'ultralow' ? Math.floor(N * 0.4) * 9 : t === 'low' ? Math.floor(N * 0.65) * 9 : Infinity);
+        mesh.visible = t !== 'ultralow';
+        mesh.geometry.setDrawRange(0, t === 'ultralow' ? 0 : t === 'low' ? Math.floor(N * 0.65) * 9 : Infinity);
       };
       setFur();
       G.bus?.on?.('quality', setFur);

@@ -228,7 +228,17 @@ export async function buildForest(G, hill, { seed = 5 } = {}) {
     /** A slam at x, z runs outwards through the wood. power 0..1+ */
     shock(x, z, power = 1) { if (power > 0.5) U.uShed.value = Math.min(0.6, U.uShed.value + 0.035 * power); const s = shocks[nextShock = (nextShock + 1) % SHOCKS]; s.set(x, z, 0, Math.min(1.6, power)); },
     /** Fewer trees at the back and no falling veils on slow machines. */
-    quality(level) { geo.instanceCount = level === 'low' ? Math.round(n * 0.55) : level === 'medium' ? Math.round(n * 0.8) : n; veils = level !== 'low'; },
+    quality(level) {
+      const ultra = level === 'ultralow';
+      geo.instanceCount = ultra ? Math.round(n * 0.16) : level === 'low' ? Math.round(n * 0.55) : level === 'medium' ? Math.round(n * 0.8) : n;
+      veils = level !== 'low' && !ultra;
+      eyeMesh.visible = !ultra;
+      if (mat.alphaToCoverage !== !ultra) {
+        mat.alphaToCoverage = !ultra;
+        mat.alphaTest = ultra ? 0.45 : 0;
+        mat.needsUpdate = true;
+      }
+    },
     reset() { U.uShed.value = 0; for (const s of shocks) s.w = 0; EU.uPulse.value = 0; },
     update(dt, light) {
       EU.uPulse.value *= Math.exp(-dt * 2.2); let live = false; for (const s of shocks) live = live || (s.w > 0.45 && s.z < 8); veil.visible = veils && (live || !dt);

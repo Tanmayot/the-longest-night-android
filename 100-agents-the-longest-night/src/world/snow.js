@@ -23,7 +23,7 @@ const QUALITY = {
   high:     { n: 80, cell: 0.055, res: 2048 },
   medium:   { n: 64, cell: 0.065, res: 2048 },
   low:      { n: 48, cell: 0.09, res: 1024, lite: true },
-  ultralow: { n: 32, cell: 0.13, res: 512, lite: true },
+  ultralow: { n: 24, cell: 0.16, res: 256, lite: true },
 };
 
 /** One mesh, all levels of detail: position = (column, level, row), in cells from the middle of its level. */
@@ -171,10 +171,17 @@ export default function create(G) {
         reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.010, 0.019, 0.042) * (1.0 - sBare) * sAO;
         totalEmissiveRadiance += reflectedLight.directDiffuse * snowGlints(sP, sView, sDist) * (1.0 - sBare) * uGlint;`);
   };
-  const mesh = new THREE.Mesh(clipmap(Q.n, 8), mat);
-  mesh.name = 'snow'; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.renderOrder = 5;
+  const isUltra = level === 'ultralow';
+  U.uGlint.value = isUltra ? 0 : 1;
+  const mesh = new THREE.Mesh(clipmap(Q.n, isUltra ? 6 : 8), mat);
+  mesh.name = 'snow'; mesh.frustumCulled = false; mesh.receiveShadow = !isUltra; mesh.castShadow = false; mesh.renderOrder = 5;
   mesh.matrixAutoUpdate = false;
   G.scene.add(mesh);
+  G.bus?.on?.('quality', (e) => {
+    const t = e?.q?.tier || e?.level;
+    U.uGlint.value = t === 'ultralow' ? 0 : 1;
+    mesh.receiveShadow = t !== 'ultralow';
+  });
 
   // ---------------------------------------------------------------- stamping
   let count = 0, seed = 1;
@@ -342,7 +349,7 @@ export default function create(G) {
     const rdt = G.rdt || dt || 0;
     stepShocks(dt);
     flush();
-    if (dt > 0 && (fadeT += dt) > 0.5) {
+    if (dt > 0 && (fadeT += dt) > (isUltra ? 2.0 : 0.5)) {
       const keep = Math.exp(-fadeT / 210), keepRim = Math.exp(-fadeT / 130);
       fadeMat.uniforms.uKeep.value.set(keep, keepRim); renderInto(deform, fadeScene, false);
       for (let i = 0; i < press.length; i++) press[i] *= keep;
@@ -380,8 +387,10 @@ export default function create(G) {
     object: mesh, uniforms: U, texture: deform.texture, material: mat,
     async init() {
       // blood, soot and embers come from the stain map, if it is there
-      const d = await import('./decals.js').catch(() => null);
-      if (d && d.STAIN_GLSL && d.stainUniforms) { stainGlsl = d.STAIN_GLSL; stains = d.stainUniforms; mat.needsUpdate = true; }
+      if (!isUltra) {
+        const d = await import('./decals.js').catch(() => null);
+        if (d && d.STAIN_GLSL && d.stainUniforms) { stainGlsl = d.STAIN_GLSL; stains = d.stainUniforms; mat.needsUpdate = true; }
+      }
       if (G.lights && G.lights.staticShadow) U.tStatic.value = G.lights.staticShadow.value;     // long shadows of everything that never moves
       try { await Promise.race([Promise.all([document.fonts.load('600 44px "LN Caps"'), document.fonts.load('600 44px "LN Text"')]), new Promise((r) => setTimeout(r, 1500))]); } catch { /* any serif will do */ }
       drawNames(namesCanvas); drawMedallion(sealCanvas);

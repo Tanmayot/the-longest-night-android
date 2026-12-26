@@ -147,7 +147,7 @@ export default function create(G) {
     group,
     async init() {
       try { hills(); } catch (e) { console.error('hills', e); }
-      const jobs = [panorama(), buildForest(G, hill).then((f) => { forest = f; api.forest = f; group.add(f.group); f.quality(G.quality); })];
+      const jobs = [panorama(), buildForest(G, hill).then((f) => { forest = f; api.forest = f; group.add(f.group); f.quality(G.qualityCtl?.q?.tier || G.quality); })];
       for (const r of await Promise.allSettled(jobs)) if (r.status === 'rejected') console.error('mountains:', r.reason);
       api.update(0);
     },
@@ -172,7 +172,7 @@ export default function create(G) {
   };
   G.bus?.on('impact', (e) => { if (e && (e.power || 0) > 0.35 && e.pos) forest?.shock(e.pos.x, e.pos.z, e.power * 0.8); });
   G.bus?.on('p2:roar', () => { api.avalanche(1); forest?.shock(G.boss?.pos?.x || 0, G.boss?.pos?.z || 0, 1.5); });
-  G.bus?.on('quality', (e) => forest?.quality(e?.level || G.quality));
+  G.bus?.on('quality', (e) => forest?.quality(e?.q?.tier || e?.level || G.quality));
   // they know when you slip, and they know when you don't
   const pulse = (k) => { if (forest) forest.eyes.uPulse.value = Math.max(forest.eyes.uPulse.value, k); };
   G.bus?.on('list:entry', (e) => { if (e && !e.good) { naughty++; pulse(0.8); } });

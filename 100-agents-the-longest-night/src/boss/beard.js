@@ -273,9 +273,15 @@ export default function create(G) {
     if (G.boss?.maxHp) { blood = Math.max(blood, 0.85 * (1 - G.boss.hp / G.boss.maxHp)); beard.set({ blood }); }
     if (e.pos && e.part !== 'sack' && !e.back) { beard.mesh.localToWorld(at.set(0, -0.95, 0.75)); const d = at.distanceTo(e.pos); if (e.crit || d < (heavy ? 1.35 : 0.95)) { const n = beard.snip(e.pos, e.crit ? 34 : heavy ? 14 : 6, e.crit ? 0.30 : 0.20, e.dir); if (n) { taken += n; G.bus.emit?.('beard:cut', { n, total: taken, left: beard.left, pos: e.pos }); } } }
   });
-  const quality = q => { if (beard) beard.detail = q === 'low' ? 1.3 : q === 'medium' ? 2.4 : 3.1; }; on('quality', e => quality(e?.level ?? e));
+  const quality = e => {
+    const q = e?.q?.tier || e?.level || e;
+    if (!beard) return;
+    beard.detail = q === 'ultralow' ? 0 : q === 'low' ? 1.3 : q === 'medium' ? 2.4 : 3.1;
+    if (beard.mesh) beard.mesh.castShadow = beard.mesh.receiveShadow = q !== 'ultralow';
+  };
+  on('quality', quality);
   const ignite = () => beard?.set({ ember: 1, burn: 1, snow: 0, soot: 0.45 }); on('p2:ignite', ignite); on('boss:phase', e => { if ((e?.n ?? e) === 2) ignite(); });
   on('boss:death', () => beard?.set({ ember: 0.12, burn: 1, soot: 0.6 })); on('kill:face', () => beard?.set({ ember: 0.03 }));
   on('kill:dawn', () => beard?.set({ ember: 0, soot: 0.10, snow: 0.6 })); // an old man again, with frost in his beard
-  return Object.assign(api, { async init() { await attach(); if (beard) G.scene?.add(beard.fallen); quality(G.quality); }, update() { if (!beard) attach(); }, late(dt) { beard?.update(dt, G.wind); }, reset() { blood = 0; taken = 0; beard?.reset(); } });
+  return Object.assign(api, { async init() { await attach(); if (beard) G.scene?.add(beard.fallen); quality(G.qualityCtl?.q?.tier || G.quality); }, update() { if (!beard) attach(); }, late(dt) { beard?.update(dt, G.wind); }, reset() { blood = 0; taken = 0; beard?.reset(); } });
 }

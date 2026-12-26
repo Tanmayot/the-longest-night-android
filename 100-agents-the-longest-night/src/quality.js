@@ -20,27 +20,33 @@ const isMobile = inBrowser && (/Android|webOS|iPhone|iPad|iPod|Mobile/i.test(nav
 // maxMP / minMP: million pixels drawn at the top and at the bottom of the dynamic range.
 const TIERS = {
   ultralow: {
-    maxMP: 0.50, minMP: 0.22, shadowMap: 512, shadowEvery: 3, msaa: 0, ao: 0, bloom: false, dof: false, motionBlur: false,
-    godrays: false, sharpen: 0, particles: 0.25, snow: 0.25, fur: 0, anisotropy: 1, clothHz: 30, breakables: 0.35,
+    maxMP: 0.34, minMP: 0.14, shadowMap: 512, shadowEvery: 4, msaa: 0, ao: 0, bloom: false, dof: false, motionBlur: false,
+    godrays: false, sharpen: 0, particles: 0.16, snow: 0.15, fur: 0, anisotropy: 1, clothHz: 24, breakables: 0.25,
+    direct: true, shadows: false, envMap: false, simpleFog: true,
   },
   low: isMobile ? {
-    maxMP: 0.85, minMP: 0.30, shadowMap: 1024, shadowEvery: 2, msaa: 0, ao: 0, bloom: false, dof: false, motionBlur: false,
-    godrays: false, sharpen: 0, particles: 0.4, snow: 0.4, fur: 0.35, anisotropy: 1, clothHz: 45, breakables: 0.5,
+    maxMP: 0.65, minMP: 0.22, shadowMap: 768, shadowEvery: 2, msaa: 0, ao: 0, bloom: false, dof: false, motionBlur: false,
+    godrays: false, sharpen: 0, particles: 0.35, snow: 0.35, fur: 0.35, anisotropy: 1, clothHz: 45, breakables: 0.45,
+    direct: false, shadows: true, envMap: true, simpleFog: false,
   } : {
     maxMP: 1.35, minMP: 0.48, shadowMap: 1024, shadowEvery: 2, msaa: 0, ao: 0, bloom: true, dof: false, motionBlur: false,
     godrays: false, sharpen: 0.65, particles: 0.45, snow: 0.45, fur: 0.4, anisotropy: 2, clothHz: 60, breakables: 0.5,
+    direct: false, shadows: true, envMap: true, simpleFog: false,
   },
   medium: {
     maxMP: 2.1, minMP: 0.7, shadowMap: 1536, shadowEvery: 1, msaa: 0, ao: 1, bloom: true, dof: true, motionBlur: false,
     godrays: true, sharpen: 0.5, particles: 0.75, snow: 0.7, fur: 0.7, anisotropy: 4, clothHz: 90, breakables: 1,
+    direct: false, shadows: true, envMap: true, simpleFog: false,
   },
   high: {
     maxMP: 2.6, minMP: 0.9, shadowMap: 2048, shadowEvery: 1, msaa: 4, ao: 1, bloom: true, dof: true, motionBlur: true,
     godrays: true, sharpen: 0.35, particles: 1, snow: 1, fur: 1, anisotropy: 8, clothHz: 120, breakables: 1,
+    direct: false, shadows: true, envMap: true, simpleFog: false,
   },
   ultra: {
     maxMP: 4.2, minMP: 1.3, shadowMap: 2048, shadowEvery: 1, msaa: 4, ao: 2, bloom: true, dof: true, motionBlur: true,
     godrays: true, sharpen: 0.3, particles: 1, snow: 1, fur: 1, anisotropy: 16, clothHz: 120, breakables: 1,
+    direct: false, shadows: true, envMap: true, simpleFog: false,
   },
 };
 const ORDER = ['ultralow', 'low', 'medium', 'high', 'ultra'];
@@ -51,8 +57,8 @@ const ORDER = ['ultralow', 'low', 'medium', 'high', 'ultra'];
 const ECO = [
   {},
   { ao: 0, godrays: false, dof: false, motionBlur: false, particles: 0.6, snow: 0.7, clothHz: 60 },
-  { ao: 0, godrays: false, dof: false, motionBlur: false, bloom: false, sharpen: 0, particles: 0.35, snow: 0.35, shadowEvery: 2, clothHz: 45 },
-  { ao: 0, godrays: false, dof: false, motionBlur: false, bloom: false, sharpen: 0, particles: 0.25, snow: 0.25, shadowEvery: 3, clothHz: 30 },
+  { ao: 0, godrays: false, dof: false, motionBlur: false, bloom: false, sharpen: 0, particles: 0.35, snow: 0.35, shadowEvery: 2, clothHz: 45, simpleFog: true },
+  { ao: 0, godrays: false, dof: false, motionBlur: false, bloom: false, sharpen: 0, particles: 0.2, snow: 0.2, shadowEvery: 4, clothHz: 24, shadows: false, simpleFog: true },
 ];
 
 const STEP = 0.0625;          // one notch of (linear) resolution
@@ -117,7 +123,7 @@ export function guessTier(name) {
 }
 
 // ------------------------------------------------------------------ what we learned last time
-const STORE = 'the-longest-night.quality.1';
+const STORE = 'the-longest-night.quality.2';
 function recall(gpu) {
   try {
     const m = JSON.parse(localStorage.getItem(STORE) || 'null');
@@ -197,11 +203,11 @@ function measure() {
   fullW = w * fit;
   fullH = h * fit;
   // The canvas itself: on very fine screens it need not have every pixel, least of all on the weakest chips.
-  const outMP = q.tier === 'ultralow' ? 0.65e6 : q.tier === 'low' ? (isMobile ? 0.95e6 : 2.1e6) : Math.max(q.maxMP, 2.1) * 1.6e6;
+  const outMP = q.tier === 'ultralow' ? 0.36e6 : q.tier === 'low' ? (isMobile ? 0.72e6 : 2.1e6) : Math.max(q.maxMP, 2.1) * 1.6e6;
   const out = Math.min(1, Math.sqrt(outMP / (w * h)));
   size.outW = Math.max(320, Math.round((w * out) / 2) * 2);
   size.outH = Math.max(180, Math.round((h * out) / 2) * 2);
-  minScale = Math.min(1, Math.max(0.4, Math.sqrt((q.minMP * 1e6) / (fullW * fullH))));
+  minScale = Math.min(1, Math.max(0.34, Math.sqrt((q.minMP * 1e6) / (fullW * fullH))));
 }
 
 function applySize(force) {

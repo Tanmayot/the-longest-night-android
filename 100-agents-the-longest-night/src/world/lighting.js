@@ -112,10 +112,12 @@ export default function create(G) {
   }
 
   // ---------- long moon shadows of everything that never moves, drawn into one texture at load ----------
-  const bakeRT = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-  bakeRT.texture.anisotropy = 8;
+  const initTier = G.qualityCtl?.q?.tier || G.quality || 'high';
+  const bakeSize = initTier === 'ultralow' ? 512 : initTier === 'low' ? 1024 : 2048;
+  const bakeRT = new THREE.WebGLRenderTarget(bakeSize, bakeSize, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+  bakeRT.texture.anisotropy = initTier === 'ultralow' || initTier === 'low' ? 1 : 8;
   const staticShadow = { value: bakeRT.texture };
-  let baked = false, bakedSun = false, envPhase = 0, kit = null;
+  let baked = false, bakedSun = false, envPhase = 0, kit = null, liteLights = false, noEnv = false, noShadows = false;
   function bakeKit() {                                       // made once and kept, so a second bake in the middle of a fight is cheap
     const flat = (straight) => new THREE.ShaderMaterial({
       side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
@@ -130,14 +132,15 @@ export default function create(G) {
     });
     const top = new THREE.OrthographicCamera(-220, 220, 220, -220, 0.1, 600);
     top.position.set(0, 300, 0); top.lookAt(0, 0, 0); top.layers.set(5); top.updateMatrixWorld();
-    const raw = new THREE.WebGLRenderTarget(2048, 2048, { depthBuffer: false });
+    const raw = new THREE.WebGLRenderTarget(bakeSize, bakeSize, { depthBuffer: false });
     // soft edges: a tight blur for the shadow, a wide one for the darkness around the feet of things
+    const invBake = (1 / bakeSize).toFixed(7);
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, uniforms: { tA: { value: raw.texture } },
       vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `uniform sampler2D tA; varying vec2 u; void main() { float s = 0.0, a = 0.0;
         for (int i = 0; i < 20; i++) { float f = float(i), g = f * 2.39996, d = sqrt((f + 0.5) / 20.0); vec2 o = vec2(cos(g), sin(g)) * d;
-          s += texture2D(tA, u + o * (3.2 / 2048.0)).r; a += texture2D(tA, u + o * (22.0 / 2048.0)).g; }
+          s += texture2D(tA, u + o * (3.2 * ${bakeSize}.0 / 2048.0 * ${invBake})).r; a += texture2D(tA, u + o * (22.0 * ${bakeSize}.0 / 2048.0 * ${invBake})).g; }
         gl_FragColor = vec4(s / 20.0, mix(0.35, 1.0, a / 20.0), 1.0, 1.0); }`,
     }));
     quad.frustumCulled = false;
@@ -182,10 +185,12 @@ export default function create(G) {
     },
     release(name) { for (const [l, n] of owner) if (n === name) { owner.delete(l); l.intensity = 0; l.distance = l === spare ? 14 : 13; l.decay = 2; } },
     applyEnvironment(k = phase) {                            // same size and format, so swapping costs nothing
+      if (noEnv) { scene.environment = null; scene.environmentIntensity = 0; return; }
       const s = G.sky; if (!s?.envMap) return;
       scene.environment = k > 0.5 && s.envMap2 ? s.envMap2 : s.envMap; scene.environmentIntensity = 0.3;
     },
     flash(pos, color = 0xffb45a, power = 60, dur = 0.25, dist = 14) {
+      if (liteLights) return;
       const left = flash.power * Math.max(0, 1 - flash.t / flash.dur);
       if (!pos || power < left) return;
       flashLight.position.set(pos.x, Math.max(0.6, pos.y ?? 1), pos.z); flashLight.color.set(color); flashLight.distance = dist;
@@ -218,12 +223,16 @@ export default function create(G) {
       if (dawn > 0.4) { moon.color.copy(SUN); moon.intensity = 3.1 * sunUp; }
       else { moon.color.copy(MOON[0]).lerp(MOON[1], phase); moon.intensity = (2.6 - 0.9 * phase) * moonUp * (1 + 0.45 * pulse) * (1 - 0.05 * dead); }
       hemi.color.copy(SKY[0]).lerp(SKY[1], phase).lerp(SUN_SKY, sunUp); hemi.groundColor.copy(GROUND[0]).lerp(GROUND[1], phase).lerp(SUN_GROUND, sunUp);
-      hemi.intensity = 0.95 - 0.15 * phase + 0.5 * sunUp - 0.1 * dead;
-      fill.color.copy(FILL[0]).lerp(FILL[1], phase).lerp(SUN, sunUp * 0.2); fill.intensity = (1.0 - 0.1 * phase + 0.3 * sunUp) * (1 - 0.15 * dead);
+      hemi.intensity = (noEnv ? 1.32 : 0.95) - 0.15 * phase + 0.5 * sunUp - 0.1 * dead;
+      fill.color.copy(FILL[0]).lerp(FILL[1], phase).lerp(SUN, sunUp * 0.2); fill.intensity = liteLights ? 0 : (1.0 - 0.1 * phase + 0.3 * sunUp) * (1 - 0.15 * dead);
       if (dawn > 0.4 !== bakedSun) { bakedSun = dawn > 0.4; bakeShadows(); }   // at this moment moon and sun are both dark: nobody sees the shadows turn
       if (Math.round(phase) !== envPhase) { envPhase = Math.round(phase); api.applyEnvironment(phase); }
-      if (every === 1 || ++tickN % every === 0) { placeMoon(); moon.shadow.needsUpdate = true; }
-      placeLamps(d);
+      if (!noShadows && (every === 1 || ++tickN % every === 0)) { placeMoon(); moon.shadow.needsUpdate = true; }
+      else if (noShadows) placeMoon();
+      if (liteLights) {
+        if (!owner.has(lampA)) lampA.intensity = 0;
+        if (!owner.has(lampB)) lampB.intensity = 0;
+      } else placeLamps(d);
 
       const glow = G.tree?.glow ?? 1, fire = Math.max(G.tree?.fire ?? 0, G.tree ? 0 : phase);
       treeLight.color.copy(WARM[0]).lerp(FIRE, Math.min(1, fire));
@@ -244,8 +253,11 @@ export default function create(G) {
         } else spare.intensity = 0;
       } else chest = 0;
 
-      flash.t += G.rdt || d;
-      const f = Math.max(0, 1 - flash.t / flash.dur); flashLight.intensity = flash.power * f * f;
+      if (liteLights) { flashLight.intensity = 0; }
+      else {
+        flash.t += G.rdt || d;
+        const f = Math.max(0, 1 - flash.t / flash.dur); flashLight.intensity = flash.power * f * f;
+      }
     },
 
     reset() { phase = phaseTo = 0; heat = heatTo = 1; surge = pulse = dawn = dead = chest = 0; owner.clear(); spare.intensity = 0; envPhase = 0; api.applyEnvironment(0); flash.power = 0; flash.t = 1; },
@@ -263,11 +275,23 @@ export default function create(G) {
   on('player:deflect', (e) => api.flash(e.pos, 0xffd27a, 38, 0.2, 9));
   on('impact', (e) => { if (e.kind === 'gift') api.flash(e.pos, 0xff7a22, 170, 0.45, 18); });
   const quality = (e) => {                                    // weak devices: smaller map, or the shadow pass only every Nth frame
-    const q = e.q || {}, n = q.shadowMap || (e.level === 'low' ? 1024 : 2048);
-    if (moon.shadow.mapSize.x !== n) { moon.shadow.mapSize.set(n, n); moon.shadow.map?.dispose(); moon.shadow.map = null; moon.shadow.radius = n < 2048 ? 1 : 2; }   // the blur counts in texels
-    every = q.shadowEvery || 1; moon.shadow.autoUpdate = every === 1; moon.shadow.needsUpdate = true;
+    const q = e.q || {}, tier = q.tier || e.level || 'high', n = q.shadowMap || (e.level === 'low' ? 1024 : 2048);
+    noShadows = q.shadows === false || tier === 'ultralow';
+    noEnv = q.envMap === false || tier === 'ultralow';
+    liteLights = tier === 'ultralow' || noShadows;
+    moon.castShadow = !noShadows;
+    fill.visible = !liteLights;
+    if (G.renderer) {
+      G.renderer.shadowMap.enabled = !noShadows;
+      G.renderer.shadowMap.autoUpdate = !noShadows && (q.shadowEvery || 1) === 1;
+    }
+    if (!noShadows && moon.shadow.mapSize.x !== n) { moon.shadow.mapSize.set(n, n); moon.shadow.map?.dispose(); moon.shadow.map = null; moon.shadow.radius = n < 2048 ? 1 : 2; }   // the blur counts in texels
+    every = q.shadowEvery || 1;
+    if (!noShadows) moon.shadow.needsUpdate = true;
     bakeRT.texture.anisotropy = q.anisotropy || (e.level === 'low' ? 1 : 8);
+    api.applyEnvironment(phase);
   };
+  quality({ level: G.quality, q: G.qualityCtl?.q });
   on('quality', quality); on('quality:eco', quality);
   return api;
 }

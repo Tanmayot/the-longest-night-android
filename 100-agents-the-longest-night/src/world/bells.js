@@ -483,7 +483,7 @@ void main() {
   }
   for (let i = sprigs.length - 1; i > 0; i--) { const j = Math.floor(rnd(i + 1)), t = sprigs[i]; sprigs[i] = sprigs[j]; sprigs[j] = t; }   // a lower quality thins them out evenly
   const needles = quarters(sprigGeometry(), sprigs, needleMat, 'garland needles');
-  instanced(new THREE.OctahedronGeometry(1.15, 0), bulbs, lightMat, 'garland lights');
+  const garlandLights = instanced(new THREE.OctahedronGeometry(1.15, 0), bulbs, lightMat, 'garland lights');
   instanced(ornamentGeometry(), ornaments, ropedMat, 'bows and sleigh bells');
   quarters(linkGeometry(), links.filter((v) => !LOW.some((c) => chains[c].row === v[0])), ropedMat, 'chain links');
   quarters(linkGeometry(0.092, 12, 5), links.filter((v) => LOW.some((c) => chains[c].row === v[0])), ropedMat, 'low chain links');
@@ -880,10 +880,14 @@ void main() {
   bus.on('player:death', () => api.toll(1, 2, 0.55));
   bus.on('kill:dawn', (e) => { uni.uEmber.value = 0; uni.uWarm.value = 1; api.toll(e?.skipped ? 1 : 4, 2.6, 0.5); morning = e?.skipped ? 0 : 14; carillonT = 1.2; });
   bus.on('column:break', (e) => { if (e && e.i >= 0) drop(e.i); });
-  bus.on('quality', (e) => {
-    const k = e?.level === 'low' ? 0.5 : e?.level === 'medium' ? 0.75 : 1;
+  const applyBellQ = (e) => {
+    const tier = e?.q?.tier || e?.level || G.qualityCtl?.q?.tier || G.quality;
+    const k = tier === 'ultralow' ? 0.15 : tier === 'low' ? 0.5 : tier === 'medium' ? 0.75 : 1;
     for (const m of needles) m.geometry.instanceCount = Math.floor(m.geometry.attributes.aRope.count * k);
-  });
+    if (garlandLights) garlandLights.visible = tier !== 'ultralow';
+  };
+  applyBellQ();
+  bus.on('quality', applyBellQ);
   resetAll();
   return api;
 }

@@ -31,8 +31,8 @@ fi
   --manifest "$APP_DIR/AndroidManifest.xml" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 2 \
-  --version-name "1.0.1" \
+  --version-code 3 \
+  --version-name "1.0.2" \
   -A "$APP_DIR/assets" \
   -0 .mp3 -0 .bin -0 .webp -0 .woff2 -0 .jpg \
   --java "$BUILD/gen" \

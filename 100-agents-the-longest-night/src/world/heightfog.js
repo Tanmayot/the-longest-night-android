@@ -143,6 +143,8 @@ export const heightFog = {
   color: new THREE.Color(),
   treePos: [0, 11, -34],
 
+  setSimple(on) { A[3] = on ? 0 : 1; },
+
   setMood(name, seconds = 2) {
     const m = MOODS[name];
     if (!m) return;

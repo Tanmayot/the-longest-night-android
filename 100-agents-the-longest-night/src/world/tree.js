@@ -837,7 +837,14 @@ export default function create(G) {
   let winT = 0, freed = false, fresh = false, chime = false, mood = 0, deadT = -1, starAway = false, shedT = -9, hangT = -1, newT = -1, dawnT = -1;
 
   const on = (n, f) => G.bus && G.bus.on && G.bus.on(n, f);
-  const detail = () => { const k = G.quality === 'low' ? 0 : G.quality === 'medium' ? 1 : 2; eg.instanceCount = [150, 300, NE][k]; kg.instanceCount = [9, 14, 18][k]; chain.visible = k > 0; balls.count = k ? glass.length : glass.length >> 1; };
+  const detail = (e) => {
+    const tier = e?.q?.tier || G.qualityCtl?.q?.tier || G.quality;
+    const k = tier === 'low' || tier === 'ultralow' ? 0 : tier === 'medium' ? 1 : 2;
+    eg.instanceCount = tier === 'ultralow' ? 50 : [150, 300, NE][k];
+    kg.instanceCount = tier === 'ultralow' ? 5 : [9, 14, 18][k];
+    chain.visible = k > 0;
+    balls.count = k ? glass.length : glass.length >> 1;
+  };
   detail(); on('quality', detail);
   on('impact', (e) => e && api.gust(e.pos, e.power ?? .5));
   on('p2:start', () => { seenP2 = true; });

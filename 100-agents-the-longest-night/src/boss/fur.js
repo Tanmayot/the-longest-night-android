@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { uniforms as boss } from './materials.js';
 import { wind } from '../world/wind.js';
 
-export const FUR_LAYERS = { ultra: 16, high: 12, medium: 9, low: 5, ultralow: 2 };
+export const FUR_LAYERS = { ultra: 16, high: 12, medium: 9, low: 5, ultralow: 0 };
 const FUR = 5;
 export const furUniforms = {
   uFurMove: { value: new THREE.Vector3() }, uFurLayers: { value: FUR_LAYERS.high },
@@ -92,7 +92,7 @@ vec3 furGlow = vec3( 0.0 ); float furChar = 0.0, furCoal = 0.0;`)
 let shared = null;
 export function furShells(mesh, { length = 0.07, layers, quality = 'high' } = {}) {
   const src = mesh.geometry, at = src.attributes, pat = at.aMat; if (!pat || !at.skinIndex) return null;
-  layers ||= FUR_LAYERS[quality] || FUR_LAYERS.high;
+  layers = layers ?? FUR_LAYERS[quality] ?? FUR_LAYERS.high;
   const isFur = i => Math.round(pat.array[i * 4 + 3] / 255 * 15) === FUR, idx = (src.userData.shadowIndex || src.index).array, keep = [];
   for (let i = 0; i < idx.length; i += 3) if (isFur(idx[i]) && isFur(idx[i + 1]) && isFur(idx[i + 2])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
   if (!keep.length) return null;
@@ -107,8 +107,8 @@ export function furShells(mesh, { length = 0.07, layers, quality = 'high' } = {}
   g.setAttribute('aLen', new THREE.BufferAttribute(len, 1));
   g.setIndex(new THREE.BufferAttribute(n < 65536 ? new Uint16Array(keep) : new Uint32Array(keep), 1)); g.instanceCount = layers;
   g.boundingSphere = src.boundingSphere; g.boundingBox = src.boundingBox;
-  shared ||= material(layers); furUniforms.uFurLayers.value = layers;
-  const m = new THREE.SkinnedMesh(g, shared); m.bind(mesh.skeleton, mesh.bindMatrix); m.name = (mesh.name || 'boss') + '_shells'; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; m.userData.noDamage = true; m.renderOrder = -1; // before the body, which then needs no shading underneath
+  shared ||= material(Math.max(1, layers)); furUniforms.uFurLayers.value = Math.max(1, layers);
+  const m = new THREE.SkinnedMesh(g, shared); m.bind(mesh.skeleton, mesh.bindMatrix); m.name = (mesh.name || 'boss') + '_shells'; m.frustumCulled = false; m.receiveShadow = layers > 0; m.castShadow = false; m.visible = layers > 0; m.userData.noDamage = true; m.renderOrder = -1; // before the body, which then needs no shading underneath
   m.userData.tris = keep.length / 3 * layers; return m;
 }
-export function setFurQuality(meshes, quality) { const L = FUR_LAYERS[quality] || FUR_LAYERS.high; furUniforms.uFurLayers.value = L; for (const m of meshes) m.geometry.instanceCount = L; }
+export function setFurQuality(meshes, quality) { const L = FUR_LAYERS[quality] ?? FUR_LAYERS.high; furUniforms.uFurLayers.value = Math.max(1, L); for (const m of meshes) { m.geometry.instanceCount = L; m.visible = L > 0; } }

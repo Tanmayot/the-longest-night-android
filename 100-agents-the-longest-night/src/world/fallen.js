@@ -198,6 +198,9 @@ export default function create(G) {
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   }));
   glow.name = 'fallen.light'; glow.frustumCulled = false; glow.renderOrder = 6;
+  const updateGlowQ = (e) => { glow.visible = !(e?.q?.direct ?? G.qualityCtl?.q?.direct); };
+  updateGlowQ();
+  G.bus?.on?.('quality', updateGlowQ);
   const spot = new THREE.Group(); spot.add(lantern, glow); spot.visible = false;
   root.add(swords, mounds, spot);
 

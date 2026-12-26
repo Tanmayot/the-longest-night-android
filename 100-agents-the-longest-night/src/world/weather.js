@@ -15,7 +15,7 @@ import { heightFog } from './heightfog.js';
 import { MOON_DISC } from './layout.js';
 import { depthUniforms, SOFT_DEPTH_GLSL } from '../render/depth.js';
 
-const COUNTS = { high: [3200, 6200, 300], medium: [2200, 4200, 200], low: [1100, 2200, 90], ultralow: [320, 500, 30] };
+const COUNTS = { high: [3200, 6200, 300], medium: [2200, 4200, 200], low: [1100, 2200, 90], ultralow: [140, 200, 12] };
 const LIGHTS = 6;
 
 function rng(seed) {
@@ -387,10 +387,15 @@ export default function create(G) {
 
   // q.snow (0..1) comes from the quality tiers; eco 1 / 2 = the machine is struggling in the middle of a fight
   function setQuality(level, q = null, eco = 0) {
-    quality = COUNTS[level] ? level : level === 'ultra' ? 'high' : 'medium';
+    const tier = (q && q.tier) || level;
+    quality = COUNTS[tier] ? tier : tier === 'ultra' ? 'high' : 'medium';
     const c = COUNTS[quality], n = c[0] + c[1] + c[2];
-    geo.instanceCount = Math.max(300, Math.min(total, Math.round(q && q.snow > 0 ? Math.min(n, total * q.snow) : n * (1 - 0.3 * eco))));
-    dg.instanceCount = Math.max(1, (quality === 'low' || quality === 'ultralow' ? 1 : 2) - eco);
+    const minFlakes = quality === 'ultralow' ? 120 : 300;
+    geo.instanceCount = Math.max(minFlakes, Math.min(total, Math.round(q && q.snow > 0 ? Math.min(n, total * q.snow) : n * (1 - 0.3 * eco))));
+    const showSmoke = quality !== 'ultralow' && eco < 3;
+    smoke.visible = showSmoke;
+    dg.instanceCount = showSmoke ? Math.max(1, (quality === 'low' ? 1 : 2) - eco) : 0;
+    heightFog.setSimple(!!((q && q.simpleFog) || quality === 'ultralow'));
   }
 
   const xyz = (p, fallback) => (p && typeof p.x === 'number' ? p : fallback);
@@ -530,7 +535,7 @@ export default function create(G) {
   bus.on('quality:eco', (e) => { if (e) setQuality((e.q && e.q.tier) || quality, e.q, e.eco || 0); });
 
   setMood('title', 0);
-  setQuality(quality);
+  setQuality(G.qualityCtl?.q?.tier || quality, G.qualityCtl?.q);
 
   return {
     object: group, uniforms: u, fog: heightFog, wind, setMood, slam, wave, setQuality,

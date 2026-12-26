@@ -511,7 +511,7 @@ export default function create(G) {
   const uT = { value: 40 }, uDawn = { value: 0 }, uMoonSize = { value: 3.7 * Math.PI / 180 }, uNoise = { value: noiseTexture() };
 
   // --- painting
-  const quality = { high: [1280, 288, 10, 44, 1024, 320, 14], medium: [1024, 224, 10, 34, 768, 256, 14], low: [768, 176, 12, 26, 640, 192, 16] };
+  const quality = { high: [1280, 288, 10, 44, 1024, 320, 14], medium: [1024, 224, 10, 34, 768, 256, 14], low: [768, 176, 12, 26, 640, 192, 16], ultralow: [256, 64, 18, 10, 256, 96, 24] };
   const tri = new THREE.BufferGeometry();
   tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
   tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -520,7 +520,7 @@ export default function create(G) {
   paintMesh.frustumCulled = false; paintScene.add(paintMesh);
   const auroraMat = flat(AURORA_FS, { uNoise, uT: { value: 40 }, uRed: { value: 0 }, uSin: { value: 0 }, uCalm: { value: 1 } }, { STEPS: 44 });
   const baseMat = flat(BASE_FS, { uNoise, uT: { value: 40 }, uRed: auroraMat.uniforms.uRed, uCover: { value: .5 }, uMoonDir: { value: moonDir }, uMoonCol: { value: now.moon }, uHorizon: { value: now.horizon }, uMid: { value: now.mid }, uZenith: { value: now.zenith } });
-  let aurora = null, base = null;
+  let aurora = null, base = null, isUltra = false, skyStep = 0;
 
   function paint(material, target, x, w) {
     const old = renderer.getRenderTarget(), ac = renderer.autoClear;
@@ -545,16 +545,19 @@ export default function create(G) {
     }
   }
   function build(level) {
+    isUltra = level === 'ultralow';
     const q = quality[level] || quality.high;
     aurora?.dispose(); base?.dispose();
     if (auroraMat.defines.STEPS !== q[3]) { auroraMat.defines.STEPS = q[3]; auroraMat.needsUpdate = true; }
     aurora = new Strip(q[0], q[1], q[2], auroraMat, uniforms.uAurA, uniforms.uAurB, uniforms.uAurK);
     base = new Strip(q[4], q[5], q[6], baseMat, uniforms.uSkyA, uniforms.uSkyB, uniforms.uSkyK);
     fill();
+    if (typeof stars !== 'undefined') stars.geometry.setDrawRange(0, isUltra ? 800 : Infinity);
   }
 
   // --- the moon's face
-  const moonRT = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: true, anisotropy: 4 });
+  const moonRTSize = (G.qualityCtl?.q?.tier || G.quality) === 'ultralow' ? 256 : 768;
+  const moonRT = new THREE.WebGLRenderTarget(moonRTSize, moonRTSize, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: true, anisotropy: moonRTSize < 768 ? 1 : 4 });
 
   // --- what you see
   const group = new THREE.Group(); group.name = 'sky'; group.matrixAutoUpdate = false;
@@ -655,13 +658,16 @@ export default function create(G) {
     setMoonScale(s) { uMoonSize.value = 3.7 * Math.PI / 180 * s; },
 
     async init() {
-      const pmrem = new THREE.PMREMGenerator(renderer);
       paintMesh.material = null;
-      const bake = flat(MOON_BAKE_FS, {}); paint(bake, moonRT, 0, 768); bake.dispose();
-      build(G.quality);
-      sky.envMap = bakeEnv(pmrem, LOOK[0], C(0x2f7f8e, .20), C(0x4a628f, .62), C(0xffb25e, 1.5));
-      sky.envMap2 = bakeEnv(pmrem, LOOK[1], C(0x9a2a10, .30), C(0x4b3f58, .50), C(0xff7a2a, 2.4));
-      pmrem.dispose();
+      const bake = flat(MOON_BAKE_FS, {}); paint(bake, moonRT, 0, moonRTSize); bake.dispose();
+      const tier = G.qualityCtl?.q?.tier || G.quality;
+      build(tier);
+      if (G.qualityCtl?.q?.envMap !== false) {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        sky.envMap = bakeEnv(pmrem, LOOK[0], C(0x2f7f8e, .20), C(0x4a628f, .62), C(0xffb25e, 1.5));
+        sky.envMap2 = bakeEnv(pmrem, LOOK[1], C(0x9a2a10, .30), C(0x4b3f58, .50), C(0xff7a2a, 2.4));
+        pmrem.dispose();
+      }
       // last, because everything above must be ready when the lights ask for it (world/envlight.js)
       try {
         const h = new Uint16Array(await (await fetch(new URL('../../assets/world/skyline.bin', import.meta.url))).arrayBuffer()), c = sunAz / (Math.PI * 2) * h.length;
@@ -708,7 +714,7 @@ export default function create(G) {
       if (fallT >= 0) { fallT += dt / 1.2; uP.value = fallT; fall.visible = fallT < 1; if (fallT >= 1) fallT = -1; }
       else { fall.visible = false; if (look.v < .01 && dawn === 0 && (fallNext -= dt) <= 0) { fallNext = 24 + 30 * Math.random(); sky.fallingStar(); } }
       const h = renderer.domElement.height || 1080; starMat.uniforms.uPx.value = h / 1080;
-      if (aurora && dt > 0) { stepStrip(aurora, dt); stepStrip(base, dt); }
+      if (aurora && dt > 0 && (!isUltra || (++skyStep % 4 === 0))) { stepStrip(aurora, dt * (isUltra ? 4 : 1)); stepStrip(base, dt * (isUltra ? 4 : 1)); }
     },
   };
 
@@ -739,7 +745,17 @@ export default function create(G) {
   on('list:entry', (e) => { if (e?.good) marks.good++; else marks.bad++; sky.setSin(clamp01((marks.bad - marks.good * .6) / 9) * .85); });
   on('reset', () => { marks.bad = marks.good = 0; });
   on('dawn', (e) => sky.setDawn(e?.k ?? 0));
-  on('quality', (e) => { if (aurora) build(e?.level || G.quality); });
+  on('quality', (e) => {
+    const tier = e?.q?.tier || e?.level || G.quality;
+    if (aurora) build(tier);
+    if (!sky.envMap && e?.q?.envMap !== false) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      sky.envMap = bakeEnv(pmrem, LOOK[0], C(0x2f7f8e, .20), C(0x4a628f, .62), C(0xffb25e, 1.5));
+      sky.envMap2 = bakeEnv(pmrem, LOOK[1], C(0x9a2a10, .30), C(0x4b3f58, .50), C(0xff7a2a, 2.4));
+      pmrem.dispose();
+      G.lights?.applyEnvironment?.();
+    }
+  });
 
   mixLook(0);
   return sky;

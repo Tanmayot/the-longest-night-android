@@ -1,6 +1,6 @@
 # The Longest Night — Android Port
 
-[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20(v1.0.1)-brightgreen?style=for-the-badge&logo=android)](https://github.com/Tanmayot/the-longest-night-android/releases/latest)
+[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20(v1.0.2)-brightgreen?style=for-the-badge&logo=android)](https://github.com/Tanmayot/the-longest-night-android/releases/latest)
 
 Mobile Android port of **The Longest Night** (`100-agents-the-longest-night`) featuring full multi-touchscreen controls, low-end mobile GPU optimizations (`Ultra Low` & mobile `Low` presets), native haptic feedback, and an offline `AssetManager` WebGL2 wrapper (`minSdk 24` / Android 7.0+).
 

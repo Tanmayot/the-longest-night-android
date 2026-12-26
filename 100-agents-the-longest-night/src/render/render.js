@@ -108,6 +108,7 @@ export default function create(G) {
   })();
 
   // ---------------------------------------------------------------- targets
+  const FAR_DEPTH = depthUniforms.tDepth.value;
   const HDR = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false };
   const T = {};                 // all render targets
   const LEVELS = 6;
@@ -116,19 +117,23 @@ export default function create(G) {
   function free() { for (const k in T) { if (Array.isArray(T[k])) T[k].forEach((t) => t.dispose()); else T[k].dispose(); delete T[k]; } }
 
   const isLite = () => q.tier === 'ultralow' || q.tier === 'low' || q.tier === 'medium';
-  const postFlags = () => (isLite() ? 1 : 0) | (q.bloom !== false ? 2 : 0) | (q.ao || q.godrays ? 4 : 0) | (q.dof !== false ? 8 : 0);
+  const useDirect = () => !!q.direct;
+  const postFlags = () => (isLite() ? 1 : 0) | (q.bloom !== false ? 2 : 0) | (q.ao || q.godrays ? 4 : 0) | (q.dof !== false ? 8 : 0) | (useDirect() ? 16 : 0);
   const canFloatRT = (() => { try { return !!renderer.extensions?.has?.('EXT_color_buffer_float'); } catch { return false; } })();
 
   function build(w, h, msaa) {
     free();
+    const direct = useDirect();
     // Weak graphics share their memory with the processor: 32 instead of 64 bits per pixel, the grain hides the coarser steps.
     const LIGHT = isLite() ? { ...HDR, format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type } : HDR;
-    T.scene = new THREE.WebGLRenderTarget(w, h, { ...LIGHT, depthBuffer: true, samples: msaa });
-    T.scene.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-    T.scene.depthTexture.minFilter = T.scene.depthTexture.magFilter = THREE.NearestFilter;
+    T.scene = new THREE.WebGLRenderTarget(direct ? 2 : w, direct ? 2 : h, { ...LIGHT, depthBuffer: !direct, samples: direct ? 0 : msaa });
+    if (!direct) {
+      T.scene.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+      T.scene.depthTexture.minFilter = T.scene.depthTexture.magFilter = THREE.NearestFilter;
+    }
     const hw = Math.max(2, Math.ceil(w / 2)), hh = Math.max(2, Math.ceil(h / 2));
-    T.depth = new THREE.WebGLRenderTarget(hw, hh, { ...HDR, type: canFloatRT ? THREE.FloatType : THREE.HalfFloatType, format: canFloatRT ? THREE.RedFormat : THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    const useAo = !!(q.ao || q.godrays), useBloom = q.bloom !== false, useDof = q.dof !== false;
+    T.depth = new THREE.WebGLRenderTarget(direct ? 2 : hw, direct ? 2 : hh, { ...HDR, type: canFloatRT ? THREE.FloatType : THREE.HalfFloatType, format: canFloatRT ? THREE.RedFormat : THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const useAo = !direct && !!(q.ao || q.godrays), useBloom = !direct && q.bloom !== false, useDof = !direct && q.dof !== false;
     T.ao = new THREE.WebGLRenderTarget(useAo ? hw : 2, useAo ? hh : 2, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     T.ao2 = new THREE.WebGLRenderTarget(useAo ? hw : 2, useAo ? hh : 2, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     T.down = []; T.up = [];
@@ -139,10 +144,39 @@ export default function create(G) {
     T.streak = new THREE.WebGLRenderTarget(useBloom ? T.down[2].width : 2, useBloom ? T.down[2].height : 2, LIGHT);
     T.streak2 = new THREE.WebGLRenderTarget(useBloom ? T.down[2].width : 2, useBloom ? T.down[2].height : 2, LIGHT);
     T.dof = new THREE.WebGLRenderTarget(useDof ? hw : 2, useDof ? hh : 2, HDR);
-    T.ldr = new THREE.WebGLRenderTarget(w, h, { ...HDR, type: THREE.UnsignedByteType });
-    T.ldr2 = new THREE.WebGLRenderTarget(q.sharpen > 0 ? w : 2, q.sharpen > 0 ? h : 2, { ...HDR, type: THREE.UnsignedByteType });
-    depthUniforms.tDepth.value = T.depth.texture;
+    T.ldr = new THREE.WebGLRenderTarget(direct ? 2 : w, direct ? 2 : h, { ...HDR, type: THREE.UnsignedByteType });
+    T.ldr2 = new THREE.WebGLRenderTarget(!direct && q.sharpen > 0 ? w : 2, !direct && q.sharpen > 0 ? h : 2, { ...HDR, type: THREE.UnsignedByteType });
+    depthUniforms.tDepth.value = direct ? FAR_DEPTH : T.depth.texture;
     depthUniforms.uRes.value.set(w, h);
+  }
+
+  // Lightweight CSS tint overlay used only in direct mode (avoids an extra GPU FBO pass for hurt/flash/darkness)
+  let fxOverlay = null, fxLastStyle = '';
+  function updateDirectFx(calm) {
+    const hurt = fx.hurt * 0.45, flash = Math.min(0.85, fx.flash * calm), dark = Math.min(0.85, fx.dark);
+    if (hurt < 0.02 && flash < 0.02 && dark < 0.02) {
+      if (fxOverlay && fxLastStyle !== 'none') { fxOverlay.style.display = 'none'; fxLastStyle = 'none'; }
+      return;
+    }
+    if (!fxOverlay && typeof document !== 'undefined') {
+      fxOverlay = document.createElement('div');
+      fxOverlay.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;display:none';
+      document.body.appendChild(fxOverlay);
+    }
+    if (!fxOverlay) return;
+    let bg = '';
+    if (dark >= 0.02) bg = `rgba(4,6,12,${dark.toFixed(2)})`;
+    else if (flash >= hurt) {
+      const c = fx.flashColor;
+      bg = `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${flash.toFixed(2)})`;
+    } else {
+      bg = `radial-gradient(circle at 50% 50%, transparent 45%, rgba(155,14,18,${hurt.toFixed(2)}) 100%)`;
+    }
+    if (bg !== fxLastStyle) {
+      fxOverlay.style.display = 'block';
+      fxOverlay.style.background = bg;
+      fxLastStyle = bg;
+    }
   }
 
   // ---------------------------------------------------------------- materials
@@ -176,8 +210,9 @@ export default function create(G) {
   // ---------------------------------------------------------------- size + quality
   let q = FALLBACK_Q, managed = false, source = null;
   function apply(s) {
-    const w = Math.max(16, Math.round(s.w)), h = Math.max(16, Math.round(s.h)), msaa = q.msaa | 0;
-    const outW = Math.round(s.outW || s.cssW), outH = Math.round(s.outH || s.cssH);
+    const direct = useDirect();
+    const w = Math.max(16, Math.round(s.w)), h = Math.max(16, Math.round(s.h)), msaa = direct ? 0 : (q.msaa | 0);
+    const outW = direct ? w : Math.round(s.outW || s.cssW), outH = direct ? h : Math.round(s.outH || s.cssH);
     if (outW !== size.outW || outH !== size.outH) {
       renderer.setSize(outW, outH, false);
       renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
@@ -263,6 +298,22 @@ export default function create(G) {
 
     renderer.info.reset();
     renderer.autoClear = true;
+    if (useDirect()) {
+      if (renderer.shadowMap.enabled && --shadowSort <= 0 && !over) { shadowSort = 240; sortShadows(); }
+      const calm = reduceFlash ? 0.25 : 1;
+      if (renderer.outputColorSpace !== THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+      if (renderer.toneMapping !== THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = now.exposure * brightness;
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      updateDirectFx(calm);
+      stats.calls = renderer.info.render.calls; stats.triangles = renderer.info.render.triangles;
+      return;
+    }
+    if (fxOverlay && fxLastStyle !== 'none') { fxOverlay.style.display = 'none'; fxLastStyle = 'none'; }
+    if (renderer.outputColorSpace !== THREE.LinearSRGBColorSpace) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    if (renderer.toneMapping !== THREE.NoToneMapping) renderer.toneMapping = THREE.NoToneMapping;
+
     if (--shadowSort <= 0 && !over) { shadowSort = 240; sortShadows(); }      // now and then: things join the scene later
     const shadowAuto = renderer.shadowMap.autoUpdate;      // half-rate shadows on weak graphics: world/lighting.js decides
     renderer.setRenderTarget(T.scene);
@@ -397,6 +448,7 @@ export default function create(G) {
     /** All full-screen shaders compile now, not in the first fight. */
     warm() {
       if (!size.w) fitWindow();
+      if (useDirect()) return;
       if (!mFinal) buildFinal(null);
       for (const m of allPasses) { quad.material = m; renderer.compile(quad, quadCam); }
       // really draw each one once: many drivers finish building a shader only then

@@ -169,6 +169,9 @@ export default function create(G) {
   }
   function relight(wave = 0.05) { for (let i = 0; i < PETALS; i++) { want[i] = 1; vel[i] = -i * wave; } s.last = PETALS; }
   const on = (n, f) => G.bus?.on?.(n, f);
+  const setQ = (e) => { const t = e?.q?.tier || e?.level || G.qualityCtl?.q?.tier || G.quality; halo.visible = t !== 'ultralow'; };
+  setQ();
+  on('quality', setQ);
   on('impact', (e) => { if (e?.power > 0.45) s.pulse = Math.max(s.pulse, 0.35 * e.power); });
   on('p2:dark', (e) => { s.darkT = 0; if (e?.skipped) s.dark = 0; });
   on('p2:roar', (e) => { s.darkT = 1; s.heatT = 1; s.pulse = 1; s.doorT = 0.2; relight(e?.skipped ? 0 : 0.012); if (e?.skipped) { s.dark = 1; s.heat = 1; } });
@@ -189,7 +192,7 @@ export default function create(G) {
       const d = take(Int32Array, nI), idx = new Uint32Array(nI); let p = 0; for (let i = 0; i < nI; i++) idx[i] = p += d[i]; g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1); mesh.geometry.dispose(); mesh.geometry = g;
       const S = img.width, cv = document.createElement('canvas'); cv.width = S; cv.height = img.height; const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
-      const t = new THREE.DataArrayTexture(new Uint8Array(cx.getImageData(0, 0, S, img.height).data.buffer), S, S, 6); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+      const t = new THREE.DataArrayTexture(new Uint8Array(cx.getImageData(0, 0, S, img.height).data.buffer), S, S, 6); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = G.quality === 'low' ? 1 : 8; t.needsUpdate = true;
       uni.uTex.value = t; mesh.visible = true;
     },
     reset() { s.darkT = s.dark = 1; s.heatT = s.heat = 0; s.dawnT = s.dawn = 0; s.pulse = 0; s.hubT = 1; s.doorT = 0; s.minute = 48; s.last = PETALS; want.fill(1); vel.fill(0); flash.fill(0); },
