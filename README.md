@@ -1,4 +1,19 @@
-# Can you beat Santa? Three boss fights, made by 100, 10 and 1 agents
+# The Longest Night — Android Port
+
+[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20(v1.0.0)-brightgreen?style=for-the-badge&logo=android)](https://github.com/Tanmayot/the-longest-night-android/releases/latest)
+
+Mobile Android port of **The Longest Night** (`100-agents-the-longest-night`) featuring full multi-touchscreen controls, low-end mobile GPU optimizations (`Ultra Low` & mobile `Low` presets), native haptic feedback, and an offline `AssetManager` WebGL2 wrapper (`minSdk 24` / Android 7.0+).
+
+- **Download APK:** Open the **[Releases](https://github.com/Tanmayot/the-longest-night-android/releases/latest)** section and download `TheLongestNight-android-debug.apk`.
+- **Touch Controls:** Floating/fixed left virtual joystick (`STICK`), right-side camera drag (`DRAG`), `ATK`, `HVY`, `GUARD`, `ROLL`, `RUN`, `COCOA`, `LOCK`, `USE`, `PAUSE` (`||`), and a **Settings → Touch** customization tab.
+- **Rebuild APK locally** (requires Android SDK Platform 35 & Build Tools 35.0.0):
+  ```sh
+  ./android-the-longest-night/build_apk.sh
+  ```
+
+---
+
+## Upstream Project: Can you beat Santa? Three boss fights, made by 100, 10 and 1 agents
 
 Claude Opus 5.6 got the same prompt three times, and one hour each time: make a soulslike boss fight against Santa Claus that runs in a web browser. Once a hundred agents built the game together, once ten, and once just one. This is the code of all three games, the way it stood when the hour was over.
 

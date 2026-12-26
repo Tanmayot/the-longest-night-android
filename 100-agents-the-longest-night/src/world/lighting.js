@@ -262,10 +262,11 @@ export default function create(G) {
   on('player:perfect', () => { pulse = 1; });
   on('player:deflect', (e) => api.flash(e.pos, 0xffd27a, 38, 0.2, 9));
   on('impact', (e) => { if (e.kind === 'gift') api.flash(e.pos, 0xff7a22, 170, 0.45, 18); });
-  const quality = (e) => {                                    // weak laptops: smaller map, or the shadow pass only every second frame
-    const q = e.q || {}, n = e.level === 'low' ? 1024 : 2048;
-    if (e.level && moon.shadow.mapSize.x !== n) { moon.shadow.mapSize.set(n, n); moon.shadow.map?.dispose(); moon.shadow.map = null; moon.shadow.radius = n < 2048 ? 1 : 2; }   // the blur counts in texels
-    every = q.shadowEvery === 2 ? 2 : 1; moon.shadow.autoUpdate = every === 1; moon.shadow.needsUpdate = true;
+  const quality = (e) => {                                    // weak devices: smaller map, or the shadow pass only every Nth frame
+    const q = e.q || {}, n = q.shadowMap || (e.level === 'low' ? 1024 : 2048);
+    if (moon.shadow.mapSize.x !== n) { moon.shadow.mapSize.set(n, n); moon.shadow.map?.dispose(); moon.shadow.map = null; moon.shadow.radius = n < 2048 ? 1 : 2; }   // the blur counts in texels
+    every = q.shadowEvery || 1; moon.shadow.autoUpdate = every === 1; moon.shadow.needsUpdate = true;
+    bakeRT.texture.anisotropy = q.anisotropy || (e.level === 'low' ? 1 : 8);
   };
   on('quality', quality); on('quality:eco', quality);
   return api;

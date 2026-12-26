@@ -22,6 +22,11 @@ css('practice', `
 .practice-strip::before{content:'';position:absolute;inset:calc(var(--u)*-22) calc(var(--u)*-60) calc(var(--u)*-26) calc(var(--u)*-64);z-index:-1;
   background:radial-gradient(closest-side,rgba(5,7,13,.62),rgba(5,7,13,.38) 55%,rgba(5,7,13,0))}
 .practice-strip.on{opacity:1;transform:none}
+.practice-strip.on:not(.tucked) .practice-row,.practice-strip.on:not(.tucked) .practice-help{pointer-events:auto;cursor:pointer}
+.practice-tab{position:absolute;left:calc(var(--u)*42);top:calc(var(--u)*156);padding:calc(var(--u)*6) calc(var(--u)*14);border:1px solid rgba(226,182,90,.45);border-radius:99px;background:rgba(5,7,13,.68);color:#e9dfc6;font-family:var(--font-caps,serif);font-size:calc(var(--u)*19);letter-spacing:.06em;pointer-events:none;opacity:0;transition:opacity .25s}
+.practice-tab.on{pointer-events:auto;opacity:.85;cursor:pointer}
+body.touch-ui .practice-tab{left:calc(var(--u)*220);top:calc(var(--u)*156)}
+body.touch-ui .practice-strip{left:calc(var(--u)*220);top:calc(var(--u)*202)}
 .practice-strip.on.quiet{opacity:.55}
 .practice-row,.practice-foot,.practice-help{transition:opacity .3s .5s}
 .practice-strip.folded .practice-row,.practice-strip.folded .practice-foot,.practice-strip.folded .practice-help{opacity:0;transition:none}
@@ -95,6 +100,8 @@ export default function create(G) {
 
   // ---------- the strip ----------
   const strip = div('practice-strip', root);
+  const tabBtn = div('practice-tab', root, 'Practice');
+  tabBtn.addEventListener('click', (e) => { e.stopPropagation(); tucked = !tucked; quietT = 0; paint(); });
   div('practice-head', strip, 'Practice');
   div('practice-sub', strip, 'Nothing can kill you here.');
   const rows = [];
@@ -102,6 +109,7 @@ export default function create(G) {
     const i = rows.length, r = div('practice-row', strip);
     div('practice-key', r, String(i + 1)); div('', r, label);
     const val = div('practice-val', r);
+    r.addEventListener('click', (e) => { e.stopPropagation(); if (mine() && !G.paused) touch(i, 1, false); });
     rows.push({ r, val, value, change, shown: null });
   };
   const moveList = () => { const p = G.boss?.phase || 1; return rowsOf(G).filter((m) => m.drill !== false && (m.phase == null || m.phase === 0 || (Array.isArray(m.phase) ? m.phase.includes(p) : m.phase === p))); };
@@ -120,6 +128,7 @@ export default function create(G) {
   const help = div('practice-help', strip), helpPad = div('p', help), helpKey = div('k', help);
   helpPad.append(glyph(null, { pad: 'DPAD' }), 'choose', glyph(null, { pad: 'BACK' }), 'hide');
   helpKey.append(glyph(null, { key: 'KeyH' }), 'hide');
+  help.addEventListener('click', (e) => { e.stopPropagation(); if (mine() && !G.paused) tucked = true; });
 
   function drill(id) {
     opt.drill = id || null;
@@ -337,7 +346,7 @@ export default function create(G) {
     on = active;
     G.speed = 1;
     if (G.combat) G.combat.godStamina = false;
-    if (!on) { opt.drill = null; opt.speed = 0; if (G.boss) G.boss.only = null; strip.classList.remove('on'); coach.classList.remove('on'); ring.classList.remove('on'); ringOn = false; flash.classList.remove('on'); }
+    if (!on) { opt.drill = null; opt.speed = 0; if (G.boss) G.boss.only = null; strip.classList.remove('on'); tabBtn.classList.remove('on'); coach.classList.remove('on'); ring.classList.remove('on'); ringOn = false; flash.classList.remove('on'); }
   }
 
   return {
@@ -390,6 +399,7 @@ export default function create(G) {
       quietT += dt;
       const look = 'practice-strip' + (live && !G.paused ? ' on' : '') + (quietT > 9 ? ' quiet' : '') + (tucked ? ' tucked' : '') + (G.tutorial?.listOpen ? ' folded' : '') + (padShown() ? ' practice-pad' : '');
       if (strip.className !== look) strip.className = look;
+      tabBtn.classList.toggle('on', !!(live && !G.paused && tucked && !G.tutorial?.listOpen));
       if (G.frame % 20 === 0) paint();
       if (!live && !G.paused) { coachT = Math.min(coachT, 0.01); verdictT = Math.min(verdictT, 0.01); }
       if (coachT > 0 && (coachT -= dt) <= 0) coach.classList.remove('on');

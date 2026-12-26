@@ -60,7 +60,7 @@ css('victory', `
 .victory-letter .victory-menu { position: absolute; opacity: 1; transform: none; bottom: ${u(34)}; top: auto; }
 .victory-btn { pointer-events: auto; cursor: pointer; padding: ${u(8)} ${u(26)}; font: 400 ${u(30)}/1.2 var(--font-label, var(--font-text)); letter-spacing: .06em; color: #cbbd9c; text-shadow: 0 0 ${u(10)} #05070d; transition: color .18s, text-shadow .18s, opacity .5s; white-space: nowrap; }
 .victory-btn.ui-focus { color: #ffe3a0; text-shadow: 0 0 ${u(18)} rgba(255,180,90,.65), 0 0 ${u(4)} #05070d; }
-.victory-hand { pointer-events: auto; cursor: grab; left: ${u(968)}; top: ${u(540)}; width: ${u(376)}; height: ${u(376)}; border-radius: 50%; }
+.victory-hand { pointer-events: auto; touch-action: none; cursor: grab; left: ${u(968)}; top: ${u(540)}; width: ${u(376)}; height: ${u(376)}; border-radius: 50%; }
 .victory-hand:active { cursor: grabbing; }
 `);
 
@@ -126,7 +126,7 @@ export default function create(G) {
 
   function size() {
     if (!on) { if (G.state !== 'won') for (const c of [glCanvas, inkCanvas]) if (c.width !== 8) c.width = c.height = 8; return; }   // no memory while nobody looks
-    const dpr = Math.min(ui.dpr, G.quality === 'high' ? 1.5 : 1, sharp), w = Math.round(ui.w * dpr), h = Math.round(ui.h * dpr);
+    const dpr = Math.min(ui.dpr, G.quality === 'low' ? 0.8 : G.quality === 'high' ? 1.5 : 1, sharp), w = Math.round(ui.w * dpr), h = Math.round(ui.h * dpr);
     if (glCanvas.width !== w || glCanvas.height !== h) { glCanvas.width = w; glCanvas.height = h; }
     if (inkCanvas.width !== w || inkCanvas.height !== h) { inkCanvas.width = w; inkCanvas.height = h; inkDirty = true; }
     inkK = ui.u * dpr;

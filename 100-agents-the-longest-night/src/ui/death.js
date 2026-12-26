@@ -29,7 +29,7 @@ function writeNights(a) { try { localStorage.setItem(STORE, JSON.stringify(a.sli
 
 export default function create(G) {
   css('death', `
-    .death { opacity: 1; }
+    .death { opacity: 1; pointer-events: auto; }
     .death canvas { position: absolute; display: block; }
     .death-ink { inset: 0; width: 100%; height: 100%; }
     .death-words { position: absolute; inset: 0; }
@@ -48,8 +48,8 @@ export default function create(G) {
     .death-cause { font-family: var(--font-caps); font-size: calc(var(--u) * 24); letter-spacing: .08em; color: var(--gold-lt); }
     .death-hint { font-size: calc(var(--u) * 32); color: #f0e8d6; margin-top: calc(var(--u) * 2); text-shadow: 0 0 calc(var(--u) * 14) #000, var(--shadow); }
     .death-keys { font-family: var(--font-caps); font-size: calc(var(--u) * 23); letter-spacing: .08em; color: #cfc6b2; margin-top: calc(var(--u) * 14); text-shadow: var(--shadow); }
-    .death-keys span { margin: 0 calc(var(--u) * 24); white-space: nowrap; }
-    .death-keys span:last-child { opacity: .62; }
+    .death-keys span { display: inline-block; margin: 0 calc(var(--u) * 16); padding: calc(var(--u) * 8) calc(var(--u) * 14); white-space: nowrap; pointer-events: auto; cursor: pointer; }
+    .death-keys span:last-child { opacity: .72; }
     .death-keys k-glyph { margin-right: calc(var(--u) * 10); }
     #ui.on-death .subs-line { --u: calc(1rem / 16); }
     #ui.on-death.said .ui-subs { z-index: 41 !important; }
@@ -70,7 +70,7 @@ export default function create(G) {
   // 1152 x design pixels wide, a little above the middle: the same scale as everything else, whatever the window's shape.
   const wordRect = () => ink.rect(0.5, 0.5 + (0.128 * 1080 * ui.u) / innerHeight, (1152 * ui.u) / innerWidth);
   function fit() {
-    const top = G.quality === 'low' ? 0.8 : G.quality === 'medium' ? 1 : 1.5, k = Math.min(devicePixelRatio || 1, top);
+    const top = G.quality === 'low' ? 0.65 : G.quality === 'medium' ? 0.9 : 1.5, k = Math.min(devicePixelRatio || 1, top);
     if (ink) { ink.resize(Math.max(320, Math.round(innerWidth * k)), Math.max(180, Math.round(innerHeight * k))); rect = wordRect(); }
     const s = ui.u * Math.min(2, devicePixelRatio || 1), key = `${innerWidth}x${innerHeight}x${s}`;
     if (key === sized) return; sized = key;
@@ -186,6 +186,18 @@ export default function create(G) {
         if (!on || stage !== 'write' || T < PRESS) return;
         const c = String(code || '').replace(/^(kb|pad)/, '');
         leave(c === 'Escape' || c === 'START' || c === 'BACK');
+      });
+      keys.addEventListener('pointerdown', (e) => {
+        if (!on || stage !== 'write' || T < PRESS) return;
+        const sp = e.target.closest('span');
+        if (!sp) return;
+        e.preventDefault(); e.stopPropagation();
+        leave(sp === keys.lastElementChild);
+      });
+      root.addEventListener('pointerdown', (e) => {
+        if (!on || stage !== 'write' || T < PRESS) return;
+        e.preventDefault();
+        leave(false);
       });
       const make = () => { try { ink = createInkScreen(inkCanvas, { word: 'Naughty', dur: LETTERS, tailDur: SLASH }); } catch (e) { ink = null; G.report?.('ui/death:ink', e); } };
       make();

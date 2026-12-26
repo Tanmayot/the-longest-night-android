@@ -18,7 +18,7 @@ const scaleFns = new Set();
 function measure() {
   const html = document.documentElement;
   // The one place that sizes the page: 1rem = 16 design pixels.
-  html.style.fontSize = Math.max(6, 16 * Math.min(innerWidth / 1920, innerHeight / 1080)).toFixed(4) + 'px';
+  html.style.fontSize = Math.max(4.5, 16 * Math.min(innerWidth / 1920, innerHeight / 1080)).toFixed(4) + 'px';
   ui.w = innerWidth; ui.h = innerHeight;
   ui.u = (parseFloat(getComputedStyle(html).fontSize) || 16) / 16;
   for (const fn of scaleFns) try { fn(ui); } catch (err) { console.error(err); }

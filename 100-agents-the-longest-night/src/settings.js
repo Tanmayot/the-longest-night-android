@@ -19,6 +19,7 @@ export const groups = [
   { id: 'video', label: 'Picture' },
   { id: 'audio', label: 'Sound' },
   { id: 'controls', label: 'Controls' },
+  { id: 'touch', label: 'Touch' },
   { id: 'gameplay', label: 'Comfort' },
 ];
 
@@ -28,17 +29,20 @@ export const schema = [
     group: 'video', key: 'quality', label: 'Graphics quality', type: 'choice', def: 'auto',
     options: [
       { value: 'auto', label: 'Auto' },
+      { value: 'ultralow', label: 'Ultra Low' },
       { value: 'low', label: 'Low' },
       { value: 'medium', label: 'Medium' },
       { value: 'high', label: 'High' },
       { value: 'ultra', label: 'Ultra' },
     ],
-    help: 'Auto measures this computer and picks for you.',
+    help: 'Auto measures this device and picks for you. Ultra Low is tuned for budget phones.',
   },
   {
     group: 'video', key: 'resScale', label: 'Resolution', type: 'choice', def: 'dynamic',
     options: [
       { value: 'dynamic', label: 'Dynamic' },
+      { value: 0.35, label: '35%' },
+      { value: 0.4, label: '40%' },
       { value: 0.5, label: '50%' },
       { value: 0.6, label: '60%' },
       { value: 0.7, label: '70%' },
@@ -56,7 +60,7 @@ export const schema = [
       { value: 30, label: '30' },
       { value: 'display', label: 'Unlimited' },
     ],
-    help: 'Auto keeps an even pace. Unlimited runs as fast as the screen allows.',
+    help: 'Auto keeps an even pace. 30 saves battery and avoids thermal throttling on phones.',
   },
   {
     group: 'video', key: 'brightness', label: 'Brightness', type: 'slider', def: 1, min: 0.7, max: 1.5, step: 0.05, format: pct,
@@ -83,9 +87,23 @@ export const schema = [
   { group: 'controls', key: 'mouseSens', label: 'Mouse sensitivity', type: 'slider', def: 1, min: 0.2, max: 3, step: 0.1, format: times, help: 'How fast the mouse turns the camera.' },
   { group: 'controls', key: 'padSens', label: 'Stick sensitivity', type: 'slider', def: 1, min: 0.3, max: 2.5, step: 0.1, format: times, help: 'How fast the right stick turns the camera.' },
   { group: 'controls', key: 'padDeadzone', label: 'Stick dead zone', type: 'slider', def: 0.15, min: 0.05, max: 0.4, step: 0.05, format: pct, help: 'Raise it if the camera or the knight drifts on its own.' },
-  { group: 'controls', key: 'invertY', label: 'Invert camera up / down', type: 'toggle', def: false, help: 'For mouse and right stick.' },
-  { group: 'controls', key: 'invertX', label: 'Invert camera left / right', type: 'toggle', def: false, help: 'For mouse and right stick.' },
+  { group: 'controls', key: 'invertY', label: 'Invert camera up / down', type: 'toggle', def: false, help: 'For mouse, touch and right stick.' },
+  { group: 'controls', key: 'invertX', label: 'Invert camera left / right', type: 'toggle', def: false, help: 'For mouse, touch and right stick.' },
   { group: 'controls', key: 'rumble', label: 'Controller rumble', type: 'slider', def: 1, min: 0, max: 1, step: 0.1, format: (v) => (v <= 0.001 ? 'Off' : pct(v)), help: 'Heavy blows and perfect timing, felt in the hands.' },
+  // ---------------------------------------------------------------- touch
+  {
+    group: 'touch', key: 'touchControls', label: 'On-screen buttons', type: 'choice', def: 'auto',
+    options: [
+      { value: 'auto', label: 'Auto' },
+      { value: 'on', label: 'Always on' },
+      { value: 'off', label: 'Off' },
+    ],
+    help: 'Auto shows touch controls on touchscreens and hides them when a controller is used.',
+  },
+  { group: 'touch', key: 'touchSens', label: 'Touch camera speed', type: 'slider', def: 1, min: 0.3, max: 2.5, step: 0.1, format: times, help: 'How fast dragging the right side of the screen turns the camera.' },
+  { group: 'touch', key: 'touchSize', label: 'Button size', type: 'slider', def: 1, min: 0.75, max: 1.35, step: 0.05, format: pct, help: 'Scales the virtual stick and combat buttons.' },
+  { group: 'touch', key: 'touchOpacity', label: 'Button opacity', type: 'slider', def: 0.85, min: 0.35, max: 1, step: 0.05, format: pct, help: 'How visible the touchscreen controls stay during the fight.' },
+  { group: 'touch', key: 'touchVib', label: 'Touch vibration', type: 'toggle', def: true, help: 'Vibrate the phone on hits, deflects and heavy blows.' },
   // ---------------------------------------------------------------- comfort
   { group: 'gameplay', key: 'camShake', label: 'Camera shake', type: 'slider', def: 1, min: 0, max: 1, step: 0.1, format: (v) => (v <= 0.001 ? 'Off' : pct(v)), help: 'How hard his blows shake the view.' },
   { group: 'gameplay', key: 'reduceFlash', label: 'Reduce flashes', type: 'toggle', def: false, help: 'Softens bright flashes and full-screen colour.' },

@@ -14,9 +14,19 @@ import { settings } from './settings.js';
 
 const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 
+const inBrowser = typeof document !== 'undefined';
+const isMobile = inBrowser && (/Android|webOS|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && Math.min(innerWidth, innerHeight) < 900));
+
 // maxMP / minMP: million pixels drawn at the top and at the bottom of the dynamic range.
 const TIERS = {
-  low: {
+  ultralow: {
+    maxMP: 0.50, minMP: 0.22, shadowMap: 512, shadowEvery: 3, msaa: 0, ao: 0, bloom: false, dof: false, motionBlur: false,
+    godrays: false, sharpen: 0, particles: 0.25, snow: 0.25, fur: 0, anisotropy: 1, clothHz: 30, breakables: 0.35,
+  },
+  low: isMobile ? {
+    maxMP: 0.85, minMP: 0.30, shadowMap: 1024, shadowEvery: 2, msaa: 0, ao: 0, bloom: false, dof: false, motionBlur: false,
+    godrays: false, sharpen: 0, particles: 0.4, snow: 0.4, fur: 0.35, anisotropy: 1, clothHz: 45, breakables: 0.5,
+  } : {
     maxMP: 1.35, minMP: 0.48, shadowMap: 1024, shadowEvery: 2, msaa: 0, ao: 0, bloom: true, dof: false, motionBlur: false,
     godrays: false, sharpen: 0.65, particles: 0.45, snow: 0.45, fur: 0.4, anisotropy: 2, clothHz: 60, breakables: 0.5,
   },
@@ -33,7 +43,7 @@ const TIERS = {
     godrays: true, sharpen: 0.3, particles: 1, snow: 1, fur: 1, anisotropy: 16, clothHz: 120, breakables: 1,
   },
 };
-const ORDER = ['low', 'medium', 'high', 'ultra'];
+const ORDER = ['ultralow', 'low', 'medium', 'high', 'ultra'];
 
 // Savings that rebuild nothing, so they may happen in the middle of a fight, when even the lowest resolution is not enough.
 // Contact shadows and moon shafts share one pass: they go together, or a new shader variant would have to compile.
@@ -41,7 +51,8 @@ const ORDER = ['low', 'medium', 'high', 'ultra'];
 const ECO = [
   {},
   { ao: 0, godrays: false, dof: false, motionBlur: false, particles: 0.6, snow: 0.7, clothHz: 60 },
-  { ao: 0, godrays: false, dof: false, motionBlur: false, particles: 0.4, snow: 0.4, shadowEvery: 2, clothHz: 60 },
+  { ao: 0, godrays: false, dof: false, motionBlur: false, bloom: false, sharpen: 0, particles: 0.35, snow: 0.35, shadowEvery: 2, clothHz: 45 },
+  { ao: 0, godrays: false, dof: false, motionBlur: false, bloom: false, sharpen: 0, particles: 0.25, snow: 0.25, shadowEvery: 3, clothHz: 30 },
 ];
 
 const STEP = 0.0625;          // one notch of (linear) resolution
@@ -68,11 +79,23 @@ function readGpuName() {
 
 export function guessTier(name) {
   const s = String(name || '').toLowerCase();
-  if (!s) return 'medium';
-  if (/swiftshader|llvmpipe|softpipe|basic render|software/.test(s)) return 'low';
+  if (!s) return isMobile ? 'low' : 'medium';
+  if (/swiftshader|llvmpipe|softpipe|basic render|software/.test(s)) return 'ultralow';
+  if (/adreno/.test(s)) {
+    const m = /adreno[^\d]*(\d{3})/.exec(s);
+    const id = m ? Number(m[1]) : 0;
+    if (id >= 730) return 'medium';
+    if (id >= 640) return 'low';
+    return 'ultralow';
+  }
+  if (/mali|immortalis/.test(s)) {
+    if (/immortalis|mali-g7[789]|mali-g[67]\d\d/.test(s)) return 'low';
+    return 'ultralow';
+  }
+  if (/powervr|tegra|vivante|videocore|xclipse/.test(s)) return 'ultralow';
   if (/apple/.test(s)) {
     if (/m\d+ (max|ultra)/.test(s)) return 'ultra';
-    if (/apple a\d/.test(s)) return 'medium';
+    if (/apple a\d/.test(s)) return 'low';
     return 'high'; // every M chip; Safari only says "Apple GPU"
   }
   if (/nvidia|geforce|quadro|rtx/.test(s)) {
@@ -90,8 +113,7 @@ export function guessTier(name) {
   if (/\barc\b/.test(s)) return /arc\S*\s+(pro\s+)?[ab]\d{2,3}/.test(s) ? 'high' : 'medium';
   if (/iris|\bxe\b/.test(s)) return 'medium';
   if (/intel|uhd|hd graphics/.test(s)) return 'low';
-  if (/mali|powervr/.test(s)) return 'low';
-  return 'medium';
+  return isMobile ? 'low' : 'medium';
 }
 
 // ------------------------------------------------------------------ what we learned last time
@@ -112,7 +134,6 @@ function remember() {
 }
 
 // ------------------------------------------------------------------ state
-const inBrowser = typeof document !== 'undefined';
 // Automated browsers report frame times that mean nothing: hold still at full resolution there.
 const robot = inBrowser && navigator.webdriver === true && !params.has('dyn');
 const gpuName = inBrowser ? readGpuName() : '';
@@ -123,7 +144,7 @@ const robotScale = noChip ? 0.6 : 1;
 
 const guess = guessTier(gpuName);
 let autoTier = robot ? (guess === 'ultra' ? 'high' : guess) : known ? known.tier : guess;
-let eco = known && !robot ? Math.min(1, known.eco | 0) : 0;
+let eco = known && !robot ? Math.min(2, known.eco | 0) : 0;
 const forcedTier = TIERS[params.get('q')] ? params.get('q') : null;
 const forcedRes = params.has('res') ? Math.min(1, Math.max(0.25, Number(params.get('res')) || 1)) : 0;
 
@@ -142,7 +163,7 @@ function fire(why) {
   }
   if (!game || why === 'scale') return;
   if (why === 'eco') { game.bus?.emit?.('quality:eco', { eco: q.eco, q }); return; } // cheap switches only
-  game.quality = q.tier === 'ultra' ? 'high' : q.tier;
+  game.quality = q.tier === 'ultra' ? 'high' : q.tier === 'ultralow' ? 'low' : q.tier;
   game.bus?.emit?.('quality', { level: game.quality, q });                           // may rebuild things
 }
 
@@ -151,8 +172,12 @@ function useTier(why = 'tier') {
   const scale = q.scale;
   Object.assign(q, TIERS[tier], ECO[eco]);
   if (eco) { // a saving never gives more than the tier had anyway
-    q.particles = Math.max(0.3, TIERS[tier].particles * ECO[eco].particles);
-    q.snow = Math.max(0.25, TIERS[tier].snow * ECO[eco].snow);
+    q.particles = Math.max(0.2, TIERS[tier].particles * ECO[eco].particles);
+    q.snow = Math.max(0.2, TIERS[tier].snow * ECO[eco].snow);
+    q.clothHz = Math.min(TIERS[tier].clothHz, ECO[eco].clothHz || TIERS[tier].clothHz);
+    if (ECO[eco].bloom === false) q.bloom = false;
+    if (ECO[eco].sharpen !== undefined) q.sharpen = Math.min(TIERS[tier].sharpen, ECO[eco].sharpen);
+    if (ECO[eco].shadowEvery) q.shadowEvery = Math.max(TIERS[tier].shadowEvery, ECO[eco].shadowEvery);
   }
   q.tier = tier;
   q.eco = eco;
@@ -172,7 +197,8 @@ function measure() {
   fullW = w * fit;
   fullH = h * fit;
   // The canvas itself: on very fine screens it need not have every pixel, least of all on the weakest chips.
-  const out = Math.min(1, Math.sqrt((Math.max(q.maxMP, 2.1) * (q.tier === 'low' ? 1e6 : 1.6e6)) / (w * h)));
+  const outMP = q.tier === 'ultralow' ? 0.65e6 : q.tier === 'low' ? (isMobile ? 0.95e6 : 2.1e6) : Math.max(q.maxMP, 2.1) * 1.6e6;
+  const out = Math.min(1, Math.sqrt(outMP / (w * h)));
   size.outW = Math.max(320, Math.round((w * out) / 2) * 2);
   size.outH = Math.max(180, Math.round((h * out) / 2) * 2);
   minScale = Math.min(1, Math.max(0.4, Math.sqrt((q.minMP * 1e6) / (fullW * fullH))));
@@ -183,8 +209,8 @@ function applySize(force) {
   measure();
   const fixed = forcedRes || (settings.get('resScale') === 'dynamic' ? 0 : settings.get('resScale'));
   const s = fixed || (robot ? robotScale : Math.min(1, Math.max(minScale, q.scale)));
-  const w = Math.max(320, Math.round((fullW * s) / 2) * 2);
-  const h = Math.max(180, Math.round((fullH * s) / 2) * 2);
+  const w = Math.max(256, Math.round((fullW * s) / 2) * 2);
+  const h = Math.max(144, Math.round((fullH * s) / 2) * 2);
   q.scale = s;
   if (!force && w === size.w && h === size.h) return;
   size.w = w;
@@ -200,7 +226,7 @@ function applySize(force) {
 const gpuT = { ext: null, gl: null, pool: [], busy: [], open: null, ms: 0, seen: 0, bad: 0, skip: 0 };
 
 function gpuInit(renderer) {
-  if (params.has('perf') || params.has('gpu')) return; // there is only one such timer, and then src/perf.js or the renderer uses it
+  if (isMobile || params.has('perf') || params.has('gpu')) return; // mobile drivers often stall or misreport disjoint timer queries
   try {
     const gl = renderer.getContext();
     const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -483,7 +509,7 @@ export const quality = {
 };
 
 // First values, before anybody reads them.
-q.scale = known && !robot ? Math.min(1, Math.max(0.5, known.scale || 1)) : { low: 0.875, medium: 0.875, high: 1, ultra: 1 }[tierNow()];
+q.scale = known && !robot ? Math.min(1, Math.max(0.45, known.scale || 1)) : ({ ultralow: 0.75, low: 0.875, medium: 0.875, high: 1, ultra: 1 }[tierNow()] || 0.875);
 useTier();
 
 if (inBrowser) {
@@ -533,7 +559,7 @@ export default function create(G) {
   game = G;
   G.settings = settings;
   G.saveSettings = () => { settings.save(); G.bus?.emit?.('settings', settings); };
-  G.quality = q.tier === 'ultra' ? 'high' : q.tier;
+  G.quality = q.tier === 'ultra' ? 'high' : q.tier === 'ultralow' ? 'low' : q.tier;
   settings.on('*', () => G.bus?.emit?.('settings', settings));
 
   return {

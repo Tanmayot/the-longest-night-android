@@ -17,7 +17,7 @@ const CSS = `
   text-shadow:0 calc(var(--u,1px)*2) calc(var(--u,1px)*8) #000c}
 #cineui .cc i{display:block;height:calc(var(--u,1px)*2);width:calc(var(--u,1px)*860);max-width:74vw;margin:calc(var(--u,1px)*20) auto 0;transform:scaleX(0);
   background:linear-gradient(90deg,transparent,var(--c3) 22%,var(--c3) 78%,transparent);will-change:transform}
-#cineui .cs{position:absolute;right:calc(var(--u,1px)*56);bottom:calc(10.6vh*.5);transform:translateY(50%);opacity:0;color:#d8c7a0;
+#cineui .cs{position:absolute;right:calc(var(--u,1px)*56);bottom:calc(10.6vh*.5);transform:translateY(50%);opacity:0;color:#d8c7a0;pointer-events:auto;cursor:pointer;padding:calc(var(--u,1px)*10) calc(var(--u,1px)*14);
   font:400 calc(var(--u,1px)*24)/1 var(--f-caps,Georgia,serif);letter-spacing:.1em;display:flex;align-items:center;gap:.5em;will-change:opacity}
 `;
 const TONES = {
@@ -34,6 +34,12 @@ export default function create(G) {
   (G.uiRoot || document.getElementById('ui') || document.body).appendChild(root);
   const $ = (s) => root.querySelector(s);
   const black = $('.cf'), top = $('.cb.t'), bottom = $('.cb.b'), card = $('.cc'), h1 = $('.cc h1'), sub = $('.cc p'), rule = $('.cc i'), hint = $('.cs');
+  hint.addEventListener('pointerdown', (e) => {
+    if (skip.v < 0.05) return;
+    e.preventDefault(); e.stopPropagation();
+    G.input?.touch?.tap?.('interact');
+    G.input?.bot?.tap?.('interact');
+  });
 
   // plain numbers, moved every frame in real time (so pausing and slow motion never leave a half-finished CSS animation)
   const bar = { v: 0, to: 0, k: 1 }, dark = { v: 0, to: 0, k: 1 }, skip = { v: 0, to: 0, k: 3 };

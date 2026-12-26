@@ -309,9 +309,11 @@ export const P = {
   init(renderer, scene) {
     if (this.ready) return this;
     this.soft = this.soft || new Pool(CAP_SOFT, 20); this.glow = this.glow || new Pool(CAP_GLOW, 30);
-    const rt = new THREE.WebGLRenderTarget(2048, 2048, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
-    rt.texture.anisotropy = 4;
-    const raw = new THREE.WebGLRenderTarget(2048, 2048, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    const isMob = typeof navigator !== 'undefined' && /Android|Mobile|iPhone|iPad/i.test(navigator.userAgent || '');
+    const atlasN = isMob || this.quality < 0.6 ? 1024 : 2048;
+    const rt = new THREE.WebGLRenderTarget(atlasN, atlasN, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    rt.texture.anisotropy = isMob ? 1 : 4;
+    const raw = new THREE.WebGLRenderTarget(atlasN, atlasN, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
     const pass = (fragmentShader, un = {}) => new THREE.ShaderMaterial({ uniforms: un, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
     const m1 = pass(ATLAS_FRAG), m2 = pass(SLOPE_FRAG, { uSrc: { value: raw.texture } });
     const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m1); q.frustumCulled = false; const s = new THREE.Scene(), cam = new THREE.Camera(); s.add(q);

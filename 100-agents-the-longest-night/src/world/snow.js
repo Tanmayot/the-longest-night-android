@@ -19,10 +19,11 @@ const MAX_STAMPS = 192, MAX_SHOCKS = 12;
 const TYPES = { disc: 0, boot: 1, furrow: 2, crater: 3, ring: 4, slash: 5, body: 6, scatter: 7 };
 const CPU_RES = 224, CELL = DEFORM_SIZE / CPU_RES;
 const QUALITY = {
-  ultra:  { n: 112, cell: 0.045, res: 2048 },
-  high:   { n: 80, cell: 0.055, res: 2048 },
-  medium: { n: 64, cell: 0.065, res: 2048 },
-  low:    { n: 48, cell: 0.09, res: 1024, lite: true },
+  ultra:    { n: 112, cell: 0.045, res: 2048 },
+  high:     { n: 80, cell: 0.055, res: 2048 },
+  medium:   { n: 64, cell: 0.065, res: 2048 },
+  low:      { n: 48, cell: 0.09, res: 1024, lite: true },
+  ultralow: { n: 32, cell: 0.13, res: 512, lite: true },
 };
 
 /** One mesh, all levels of detail: position = (column, level, row), in cells from the middle of its level. */
@@ -96,8 +97,9 @@ export default function create(G) {
   const fadeScene = new THREE.Scene(); fadeScene.add(fadeMesh);
 
   // ---------------------------------------------------------------- fine relief: wind ripples, lumps, grain (drawn once by the graphics card)
-  const detail = new THREE.WebGLRenderTarget(512, 512, {
-    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, generateMipmaps: true, anisotropy: 8,
+  const detSize = Q.lite ? 256 : 512;
+  const detail = new THREE.WebGLRenderTarget(detSize, detSize, {
+    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, generateMipmaps: true, anisotropy: Q.lite ? 1 : 8,
   });
   const detailMat = new THREE.ShaderMaterial({ vertexShader: QUAD_VERT, fragmentShader: DETAIL_FRAG, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
   const detailScene = new THREE.Scene(), detailMesh = new THREE.Mesh(quad, detailMat);
@@ -120,10 +122,10 @@ export default function create(G) {
 
   // ---------------------------------------------------------------- carved names and the seal in the middle
   const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const namesCanvas = mkCanvas(2048, 1024), sealCanvas = mkCanvas(1024, 1024);
+  const namesCanvas = mkCanvas(Q.lite ? 1024 : 2048, Q.lite ? 512 : 1024), sealCanvas = mkCanvas(Q.lite ? 512 : 1024, Q.lite ? 512 : 1024);
   const canvasTex = (c, wrap) => {
     const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.colorSpace = THREE.NoColorSpace; t.anisotropy = Q.lite ? 1 : 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
     t.wrapS = wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     return t;
   };

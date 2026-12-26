@@ -111,11 +111,14 @@ export default function create(G) {
   const HDR = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false, generateMipmaps: false };
   const T = {};                 // all render targets
   const LEVELS = 6;
-  const size = { w: 0, h: 0, cssW: 0, cssH: 0, outW: 0, outH: 0, scale: 1, msaa: -1 };
+  const size = { w: 0, h: 0, cssW: 0, cssH: 0, outW: 0, outH: 0, scale: 1, msaa: -1, flags: -1 };
 
   function free() { for (const k in T) { if (Array.isArray(T[k])) T[k].forEach((t) => t.dispose()); else T[k].dispose(); delete T[k]; } }
 
-  const isLite = () => q.tier === 'low' || q.tier === 'medium';
+  const isLite = () => q.tier === 'ultralow' || q.tier === 'low' || q.tier === 'medium';
+  const postFlags = () => (isLite() ? 1 : 0) | (q.bloom !== false ? 2 : 0) | (q.ao || q.godrays ? 4 : 0) | (q.dof !== false ? 8 : 0);
+  const canFloatRT = (() => { try { return !!renderer.extensions?.has?.('EXT_color_buffer_float'); } catch { return false; } })();
+
   function build(w, h, msaa) {
     free();
     // Weak graphics share their memory with the processor: 32 instead of 64 bits per pixel, the grain hides the coarser steps.
@@ -124,19 +127,20 @@ export default function create(G) {
     T.scene.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     T.scene.depthTexture.minFilter = T.scene.depthTexture.magFilter = THREE.NearestFilter;
     const hw = Math.max(2, Math.ceil(w / 2)), hh = Math.max(2, Math.ceil(h / 2));
-    T.depth = new THREE.WebGLRenderTarget(hw, hh, { ...HDR, type: THREE.FloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    T.ao = new THREE.WebGLRenderTarget(hw, hh, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    T.ao2 = new THREE.WebGLRenderTarget(hw, hh, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    T.depth = new THREE.WebGLRenderTarget(hw, hh, { ...HDR, type: canFloatRT ? THREE.FloatType : THREE.HalfFloatType, format: canFloatRT ? THREE.RedFormat : THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const useAo = !!(q.ao || q.godrays), useBloom = q.bloom !== false, useDof = q.dof !== false;
+    T.ao = new THREE.WebGLRenderTarget(useAo ? hw : 2, useAo ? hh : 2, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    T.ao2 = new THREE.WebGLRenderTarget(useAo ? hw : 2, useAo ? hh : 2, { ...HDR, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     T.down = []; T.up = [];
     for (let i = 0, bw = hw, bh = hh; i < LEVELS; i++) {
-      T.down.push(new THREE.WebGLRenderTarget(bw, bh, LIGHT));
+      T.down.push(new THREE.WebGLRenderTarget(useBloom ? bw : 2, useBloom ? bh : 2, LIGHT));
       bw = Math.max(2, bw >> 1); bh = Math.max(2, bh >> 1);
     }
-    T.streak = new THREE.WebGLRenderTarget(T.down[2].width, T.down[2].height, LIGHT);
-    T.streak2 = new THREE.WebGLRenderTarget(T.down[2].width, T.down[2].height, LIGHT);
-    T.dof = new THREE.WebGLRenderTarget(hw, hh, HDR);
+    T.streak = new THREE.WebGLRenderTarget(useBloom ? T.down[2].width : 2, useBloom ? T.down[2].height : 2, LIGHT);
+    T.streak2 = new THREE.WebGLRenderTarget(useBloom ? T.down[2].width : 2, useBloom ? T.down[2].height : 2, LIGHT);
+    T.dof = new THREE.WebGLRenderTarget(useDof ? hw : 2, useDof ? hh : 2, HDR);
     T.ldr = new THREE.WebGLRenderTarget(w, h, { ...HDR, type: THREE.UnsignedByteType });
-    T.ldr2 = new THREE.WebGLRenderTarget(w, h, { ...HDR, type: THREE.UnsignedByteType });
+    T.ldr2 = new THREE.WebGLRenderTarget(q.sharpen > 0 ? w : 2, q.sharpen > 0 ? h : 2, { ...HDR, type: THREE.UnsignedByteType });
     depthUniforms.tDepth.value = T.depth.texture;
     depthUniforms.uRes.value.set(w, h);
   }
@@ -178,8 +182,9 @@ export default function create(G) {
       renderer.setSize(outW, outH, false);
       renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
     }
-    if (w !== size.w || h !== size.h || msaa !== size.msaa || isLite() !== size.lite) build(w, h, Math.min(msaa, renderer.capabilities.maxSamples));
-    Object.assign(size, { w, h, cssW: s.cssW, cssH: s.cssH, outW, outH, scale: w / outW, msaa, lite: isLite() });
+    const flags = postFlags();
+    if (w !== size.w || h !== size.h || msaa !== size.msaa || flags !== size.flags) build(w, h, Math.min(msaa, renderer.capabilities.maxSamples));
+    Object.assign(size, { w, h, cssW: s.cssW, cssH: s.cssH, outW, outH, scale: w / outW, msaa, lite: isLite(), flags });
   }
   function fitWindow() {
     const cssW = window.innerWidth, cssH = window.innerHeight, k = q.scale || 1;
@@ -244,7 +249,7 @@ export default function create(G) {
     if (source) q = source.q || q;
     if (!managed) { if (size.cssW !== window.innerWidth || size.cssH !== window.innerHeight || !size.w) fitWindow(); }
     else if (!size.w) fitWindow();
-    if (size.msaa !== (q.msaa | 0) || size.lite !== isLite()) apply(size);
+    if (size.msaa !== (q.msaa | 0) || postFlags() !== size.flags) apply(size);
     if (!mFinal) buildFinal(null);
     if (G.state === 'won' && gradeName !== 'victory' && (G.stateTime || 0) > 18) setGrade('victory', 3);
     stepGrade(rdt);
@@ -351,7 +356,7 @@ export default function create(G) {
     // Smooth edges always: hardware anti-aliasing alone leaves steps on very bright edges, and the mist is half size.
     draw(mFinal, T.ldr);
     pres.tMap.value = T.ldr.texture; pres.uTexel.value.set(1 / size.w, 1 / size.h); pres.uSharp.value = q.sharpen || 0;
-    if (mEnlarge && (size.w !== size.outW || size.h !== size.outH)) {
+    if (mEnlarge && (q.sharpen || 0) > 0 && (size.w !== size.outW || size.h !== size.outH)) {
       pres.uMore.value = 1; draw(mPresent, T.ldr2); pres.uMore.value = 0;
       pres.tMap.value = T.ldr2.texture;
       draw(mEnlarge, null);

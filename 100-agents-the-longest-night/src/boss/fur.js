@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { uniforms as boss } from './materials.js';
 import { wind } from '../world/wind.js';
 
-export const FUR_LAYERS = { ultra: 16, high: 12, medium: 9, low: 6 };
+export const FUR_LAYERS = { ultra: 16, high: 12, medium: 9, low: 5, ultralow: 2 };
 const FUR = 5;
 export const furUniforms = {
   uFurMove: { value: new THREE.Vector3() }, uFurLayers: { value: FUR_LAYERS.high },

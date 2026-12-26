@@ -39,6 +39,13 @@ const FALLBACK = {
     confirm: { pad: 'A' }, back: { pad: 'B' }, nav: { pad: 'DPAD' }, tabL: { pad: 'LB' }, tabR: { pad: 'RB' },
     left: { pad: 'LEFT' }, right: { pad: 'RIGHT' }, up: { pad: 'UP' }, down: { pad: 'DOWN' },
   },
+  touch: {
+    attack: { key: 'ATK' }, heavy: { key: 'HVY' }, guard: { key: 'GUARD' }, dodge: { key: 'ROLL' }, sprint: { key: 'RUN' },
+    heal: { key: 'COCOA' }, lock: { key: 'LOCK' }, interact: { key: 'USE' }, pause: { key: 'PAUSE' },
+    move: { key: 'STICK' }, look: { key: 'DRAG' },
+    confirm: { key: 'TAP' }, back: { key: 'BACK' }, nav: { key: 'TAP' }, tabL: { key: '‹' }, tabR: { key: '›' },
+    left: { key: '‹' }, right: { key: '›' }, up: { key: '▲' }, down: { key: '▼' },
+  },
 };
 
 // Menu words. The input module has walking directions under some of these names, so they are never looked up there.
@@ -91,7 +98,8 @@ function sniffPad() {
 
 /** What the input module says about an action, turned into { key | mouse | pad }. */
 function lookup(action, dev) {
-  const fb = FALLBACK[dev][action] || null;
+  const fb = (FALLBACK[dev] || FALLBACK.kbm)[action] || null;
+  if (dev === 'touch') return fb;
   if (!input || !input.glyph || MENU.has(action)) return fb;
   if (action === 'move' && dev === 'kbm') {
     const b = input.bindings;
@@ -274,7 +282,7 @@ export class KGlyph extends Base {
   draw() {
     const get = (a) => this.getAttribute(a);
     const pinned = get('device');
-    const dev = pinned === 'pad' ? 'pad' : pinned ? 'kbm' : device;
+    const dev = pinned === 'pad' ? 'pad' : pinned === 'touch' ? 'touch' : pinned ? 'kbm' : device;
     let what = null;
     if (get('key')) what = { key: get('key') };
     else if (get('mouse')) what = { mouse: get('mouse') };
@@ -331,7 +339,7 @@ export const currentPadKind = () => padKind;
 
 export function refreshGlyphs() { for (const el of live) el.draw(); }
 function setDevice(d) {
-  const next = d === 'pad' || d === true || (d && d.pad) ? 'pad' : 'kbm';
+  const next = d === 'pad' || d === true || (d && d.pad) ? 'pad' : d === 'touch' ? 'touch' : 'kbm';
   const kind = sniffPad();
   if (next === device && kind === padKind) return;
   device = next;

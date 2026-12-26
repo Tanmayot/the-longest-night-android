@@ -15,7 +15,7 @@ import { heightFog } from './heightfog.js';
 import { MOON_DISC } from './layout.js';
 import { depthUniforms, SOFT_DEPTH_GLSL } from '../render/depth.js';
 
-const COUNTS = { high: [3200, 6200, 300], medium: [2200, 4200, 200], low: [1100, 2200, 90] };
+const COUNTS = { high: [3200, 6200, 300], medium: [2200, 4200, 200], low: [1100, 2200, 90], ultralow: [320, 500, 30] };
 const LIGHTS = 6;
 
 function rng(seed) {
@@ -389,8 +389,8 @@ export default function create(G) {
   function setQuality(level, q = null, eco = 0) {
     quality = COUNTS[level] ? level : level === 'ultra' ? 'high' : 'medium';
     const c = COUNTS[quality], n = c[0] + c[1] + c[2];
-    geo.instanceCount = Math.max(600, Math.min(total, Math.round(q && q.snow > 0 ? Math.min(n, total * q.snow) : n * (1 - 0.3 * eco))));
-    dg.instanceCount = Math.max(1, (quality === 'low' ? 1 : 2) - eco);
+    geo.instanceCount = Math.max(300, Math.min(total, Math.round(q && q.snow > 0 ? Math.min(n, total * q.snow) : n * (1 - 0.3 * eco))));
+    dg.instanceCount = Math.max(1, (quality === 'low' || quality === 'ultralow' ? 1 : 2) - eco);
   }
 
   const xyz = (p, fallback) => (p && typeof p.x === 'number' ? p : fallback);
@@ -526,8 +526,8 @@ export default function create(G) {
   bus.on('boss:hurt', weatherOfTheFight);
   bus.on('player:roll', () => { const p = G.player?.pos; if (p) wind.push(p.x, p.z, 0.2, 2.4); });
   bus.on('player:death', () => { const p = G.player?.pos; if (p) wind.push(p.x, p.z, 0.6, 6); });
-  bus.on('quality', (e) => setQuality((e && e.level) || quality, e && e.q));
-  bus.on('quality:eco', (e) => { if (e) setQuality(quality, e.q, e.eco || 0); });
+  bus.on('quality', (e) => setQuality((e && ((e.q && e.q.tier) || e.level)) || quality, e && e.q));
+  bus.on('quality:eco', (e) => { if (e) setQuality((e.q && e.q.tier) || quality, e.q, e.eco || 0); });
 
   setMood('title', 0);
   setQuality(quality);

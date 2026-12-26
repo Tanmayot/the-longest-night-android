@@ -365,7 +365,7 @@ export default function create(G) {
       for (const c of chains) c.update(dt, wind);
       colliders();
       const hz = quality?.q?.clothHz || 120;
-      sheet.hz = hz; sheet.iterations = hz > 60 ? 1 : 2; // the links run from the belt down, one sweep reaches the hem
+      sheet.hz = hz; sheet.iterations = hz <= 30 || hz > 60 ? 1 : 2; // 30 Hz uses 1 iteration for budget mobile CPUs
       sheet.update(dt, bones.hips.matrixWorld, caps, wind);
       if (burn !== burnTo) {
         burn += clamp(burnTo - burn, -dt, dt * 0.22);

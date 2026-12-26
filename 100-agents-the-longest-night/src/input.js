@@ -13,6 +13,7 @@
 const BUFFER = 0.22;            // seconds a press stays good
 const HOLD_SPRINT = 0.20;       // where dodge and sprint share a button: keep holding it this long to sprint
 const MOUSE_RAD = 0.0022;       // radians per pixel at sensitivity 1
+const TOUCH_RAD = 0.0046;       // radians per pixel for touch-drag camera
 const STICK_YAW = 3.3;          // radians per second at full tilt
 const STICK_PITCH = 1.9;
 const STORE = 'longest-night.bindings.1';
@@ -96,22 +97,24 @@ for (const a of ACTIONS) {
   act[a] = { src: new Set(), queue: [], down: false, pressed: false, released: false, downAt: -1e9, at: -1e9, eaten: true, order: 0, mx: 0, my: 0, held: false };
 }
 
-const cfg = { mouseSens: 1, padSens: 1, invertY: false, invertX: false, rumble: 1, padDeadzone: 0.14 };
+const cfg = { mouseSens: 1, padSens: 1, touchSens: 1, invertY: false, invertX: false, rumble: 1, touchVib: true, padDeadzone: 0.14 };
 const keys = new Set();                 // everything physically down on keyboard and mouse
 const muted = new Set();                // was down when the mode changed: ignored until let go
 const pad = { index: -1, kind: 'xbox', id: '', connected: false, down: new Set(), since: {}, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
 const holding = new Map();              // keys with style 'hold' -> when they went down
 const moveOrder = [];                   // movement keys in the order they went down: the last one wins over its opposite
 const bot = { mx: 0, my: 0, on: false };
+const touch = { on: false, mx: 0, my: 0 };
+const hasTouch = hasWindow && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || /Android|Mobile|iPhone|iPad/i.test(navigator.userAgent || ''));
 
 let bindings = clone(DEFAULT_BINDINGS);
 let kbMap = {}, padMap = {};
 let canvas = null, started = false;
-let mode = 'menu', device = 'kbm';
+let mode = 'menu', device = hasTouch ? 'touch' : 'kbm';
 let simTime = 0, order = 0;
 let lookX = 0, lookY = 0, stickEdge = 0;
 let navQuietUntil = 0, navHeld = null, navNext = 0, stickNav = null;
-let lastPause = -1e9, lastPoll = -1e9;
+let lastPause = -1e9, lastPoll = -1e9, lastTouchAt = hasTouch ? 0 : -1e9, lastVibAt = -1e9;
 let lockedMenu = false, locked = false, rawMouse = !IS_MAC, wantLockUntil = 0, lockTry = 0, lockBusy = false;
 let sprintLatch = false;
 let captureFn = null, layout = null;
@@ -164,6 +167,7 @@ function releaseAll() {
   moveOrder.length = 0;
   holding.clear();
   sprintLatch = false;
+  touch.mx = touch.my = 0;
 }
 
 function firePause(why) {
@@ -277,6 +281,7 @@ function onKeyUp(e) {
 }
 
 function onMouseDown(e) {
+  if (nowMs() - lastTouchAt < 800) return;
   const code = 'Mouse' + e.button;
   if (e.button > 2) e.preventDefault();
   setDevice('kbm');
@@ -294,12 +299,14 @@ function onMouseDown(e) {
 }
 
 function onMouseUp(e) {
+  if (nowMs() - lastTouchAt < 800) return;
   const code = 'Mouse' + e.button;
   if (e.button > 2) e.preventDefault();       // the thumb buttons would leave the page in the middle of the fight
   if (keys.delete(code)) physUp('kb', code);
 }
 
 function onMouseMove(e) {
+  if (nowMs() - lastTouchAt < 800) return;
   const dx = e.movementX || 0, dy = e.movementY || 0;
   if (!dx && !dy) return;
   if (device !== 'kbm') {
@@ -316,13 +323,14 @@ function onMouseMove(e) {
 }
 
 function tryLock() {
+  if (device === 'touch' || touch.on || nowMs() - lastTouchAt < 1500) return;
   wantLockUntil = nowMs() + 2500;
   attemptLock();
 }
 
 /** After Esc a browser refuses the mouse for about a second: keep asking for a while, then wait for the next click. */
 async function attemptLock() {
-  if (lockBusy || locked || mode !== 'game' || !canvas || !canvas.requestPointerLock) return;
+  if (device === 'touch' || touch.on || lockBusy || locked || mode !== 'game' || !canvas || !canvas.requestPointerLock) return;
   if (document.hasFocus && !document.hasFocus()) return;
   lockBusy = true;
   lockTry = nowMs();
@@ -511,6 +519,7 @@ function updateMove() {
   let mag = Math.hypot(x, y);
   if (mag > 0) { x /= mag; y /= mag; mag = 1; }
   if (L.m > mag) { x = L.x; y = -L.y; mag = L.m; }
+  if (touch.on && Math.hypot(touch.mx, touch.my) > mag) { x = touch.mx; y = touch.my; mag = Math.min(1, Math.hypot(x, y)); }
   if (bot.on && Math.hypot(bot.mx, bot.my) > 0) { x = bot.mx; y = bot.my; mag = Math.min(1, Math.hypot(x, y)); }
   if (mode !== 'game') { x = 0; y = 0; mag = 0; }
   move.x = x; move.y = y; move.mag = mag;
@@ -528,6 +537,10 @@ export const input = {
     started = true;
     canvas = canvas || document.getElementById('game') || document.body;
     const o = { capture: true };
+    addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') { lastTouchAt = nowMs(); setDevice('touch'); }
+    }, { capture: true, passive: true });
+    addEventListener('touchstart', () => { lastTouchAt = nowMs(); setDevice('touch'); }, { capture: true, passive: true });
     addEventListener('keydown', onKeyDown, o);
     addEventListener('keyup', onKeyUp, o);
     addEventListener('mousedown', onMouseDown, o);
@@ -735,14 +748,54 @@ export const input = {
    * trigger = the small motor under the right trigger, on controllers that have one.
    */
   rumble(a, b, ms, curve = 1.2, trigger = 0) {
-    if (device !== 'pad' || !pad.connected || !cfg.rumble) return;
     const p = typeof a === 'string' ? RUMBLES[a] || RUMBLES.light : [a || 0, b === undefined ? a || 0 : b, ms || 120, curve];
+    if ((device === 'touch' || touch.on) && !pad.connected) {
+      if (!cfg.touchVib) return;
+      const strength = Math.max(p[0], p[1]);
+      const dur = Math.min(180, Math.max(18, Math.round((p[2] || 60) * 0.45)));
+      const t = nowMs();
+      if (strength >= 0.25 && t - lastVibAt > 75) {
+        lastVibAt = t;
+        try {
+          if (window.AndroidBridge?.vibrate) window.AndroidBridge.vibrate(dur, Math.round(clamp(strength, 0.1, 1) * 255));
+          else navigator.vibrate?.(dur);
+        } catch { /* vibration unsupported */ }
+      }
+      return;
+    }
+    if (device !== 'pad' || !pad.connected || !cfg.rumble) return;
     const k = typeof cfg.rumble === 'number' ? cfg.rumble : 1;
     rumbles.push({ s: p[0] * k, w: p[1] * k, g: trigger * k, ms: p[2], curve: p[3], t0: 0 });
     if (rumbles.length > 12) rumbles.shift();
     rumbleSentAt = -1e9;
   },
   stopRumble() { rumbles.length = 0; rumbleWas = 1; rumbleSentAt = -1e9; },
+
+  // ----------------------------------------------------------------------------------------------- touchscreen controls
+
+  touch: {
+    get active() { return touch.on; },
+    setActive(on) { touch.on = !!on; if (!on) { touch.mx = 0; touch.my = 0; } else { lastTouchAt = nowMs(); setDevice('touch'); } },
+    move(x, y) { touch.on = true; touch.mx = clamp(x, -1, 1); touch.my = clamp(y, -1, 1); lastTouchAt = nowMs(); setDevice('touch'); },
+    look(dx, dy) {
+      if (mode !== 'game') return;
+      lastTouchAt = nowMs(); setDevice('touch');
+      lookX += dx * TOUCH_RAD * cfg.touchSens * (cfg.invertX ? -1 : 1);
+      lookY += dy * TOUCH_RAD * cfg.touchSens * (cfg.invertY ? -1 : 1);
+    },
+    press(a, tag = 'touch') {
+      lastTouchAt = nowMs(); setDevice('touch');
+      if (a === 'pause') { firePause('touch'); return; }
+      if (mode === 'game' && act[a] && !act[a].src.has(tag)) press(a, tag);
+    },
+    release(a, tag = 'touch') { release(a, tag); },
+    tap(a) {
+      lastTouchAt = nowMs(); setDevice('touch');
+      if (a === 'pause') { firePause('touch'); return; }
+      if (mode === 'game' && act[a]) { press(a, 'touchtap'); release(a, 'touchtap'); }
+    },
+    stop() { touch.mx = 0; touch.my = 0; for (const a of ACTIONS) { for (const src of [...act[a].src]) if (src.startsWith('touch')) release(a, src); } },
+  },
 
   // ----------------------------------------------------------------------------------------------- a player made of code
 

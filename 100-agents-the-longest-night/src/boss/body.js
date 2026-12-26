@@ -79,11 +79,12 @@ export default function create(G) {
       api.ready = !!meshes.boss_body;
       try { // shell fur on mantle, cuffs, front band, boot tops, hat band
         F = await import('./fur.js');
-        for (const m of Object.values(meshes)) { const f = F.furShells(m, { quality: G.quality, length: furLength }); if (f) { shells.push(f); group.add(f); } }
+        const furQ = G.qualityCtl?.q?.tier || G.quality;
+        for (const m of Object.values(meshes)) { const f = F.furShells(m, { quality: furQ, length: furLength }); if (f) { shells.push(f); group.add(f); } }
         api.shells = shells;
       } catch (e) { G.report?.('boss fur', e); }
       G.bus?.on?.('boss:hurt', e => { if (!F || !e?.pos) return; const h = F.furUniforms.uFurHit.value, d = F.furUniforms.uFurHitDir.value, v = e.dir; h.set(e.pos.x, e.pos.y, e.pos.z, 0); d.set(v?.x || 0, v?.y || 0, v?.z || 0, e.heavy || e.crit ? 1.5 : 0.9); });
-      G.bus?.on?.('quality', q => F?.setFurQuality(shells, q?.level || G.quality));
+      G.bus?.on?.('quality', q => F?.setFurQuality(shells, q?.q?.tier || q?.level || G.quality));
     },
     late(dt) { if (api.ready) dangle(dt || 0); },
     reset() { for (const l of links) l.ready = false; last.x = undefined; },

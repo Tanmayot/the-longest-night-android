@@ -72,6 +72,7 @@ export const MODULES = [
   { key: 'bells', order: 62, path: 'world/bells' },
   { key: 'cloth', order: 62, path: 'boss/cloth' },
   { key: 'hud', order: 62, path: 'ui/hud' },
+  { key: 'touch', order: 63, path: 'ui/touch' },
   { key: 'props', order: 62, path: 'world/props' },
   { key: 'sackworld', order: 62, path: 'fx/sackworld' },
   { key: 'scroll', order: 62, path: 'ui/list' },

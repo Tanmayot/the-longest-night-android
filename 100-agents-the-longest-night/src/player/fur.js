@@ -77,7 +77,15 @@ export default function create(G) {
   mesh.position.set(-rest[0], -rest[1], -rest[2]);
   return {
     mesh,
-    async init() { bone = G.playerBody?.bones?.chest || null; if (bone) bone.add(mesh); },
+    async init() {
+      bone = G.playerBody?.bones?.chest || null; if (bone) bone.add(mesh);
+      const setFur = (e) => {
+        const t = e?.q?.tier || G.qualityCtl?.q?.tier || G.quality;
+        mesh.geometry.setDrawRange(0, t === 'ultralow' ? Math.floor(N * 0.4) * 9 : t === 'low' ? Math.floor(N * 0.65) * 9 : Infinity);
+      };
+      setFur();
+      G.bus?.on?.('quality', setFur);
+    },
     late() {
       if (!bone) return; const dt = Math.min(.05, G.rdt || .016); uni.uFurT.value += dt; hood(Math.min(.05, G.dt || 0));
       const fire = Math.min(1, Math.max(0, G.lights?.phase || 0)); uni.uFurFill.value = .55 + .45 * fire; uni.uFurMelt.value += (fire - uni.uFurMelt.value) * Math.min(1, dt * 1.6);

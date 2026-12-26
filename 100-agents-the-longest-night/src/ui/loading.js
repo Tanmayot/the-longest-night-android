@@ -74,12 +74,14 @@ const self = { phase, phaseAt, write: 0, target, aim, shake };          // what 
 let waitResolve = null, letter = null, G = null, heldAtStart = null, labels = null;
 import('../text.js').then((m) => { labels = m.LOADING; }).catch(() => {});
 
+const isMob = typeof navigator !== 'undefined' && /Android|Mobile|iPhone|iPad/i.test(navigator.userAgent || '');
+const hasTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || isMob);
 // ---------------------------------------------------------------- size
 function resize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  let w = innerWidth * dpr, h = innerHeight * dpr; const k = Math.min(1, 2200 / w);
+  const dpr = isMob ? 0.9 : Math.min(window.devicePixelRatio || 1, 1.5);
+  let w = innerWidth * dpr, h = innerHeight * dpr; const k = Math.min(1, (isMob ? 1080 : 2200) / w);
   desk?.resize?.(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)));
-  if (!document.documentElement.style.getPropertyValue('--u')) root.style.setProperty('--u', Math.min(innerWidth / 1920, innerHeight / 1080) + 'px');
+  if (!document.documentElement.style.getPropertyValue('--u')) root.style.setProperty('--u', Math.max(4.5 / 16, Math.min(innerWidth / 1920, innerHeight / 1080)) + 'px');
 }
 addEventListener('resize', resize); drawAside();
 
@@ -271,11 +273,11 @@ export async function ready() {
   target = 1;
   try { ({ G } = await import('../core/game.js')); G.covered = !!desk; } catch { G = null; }     // nothing behind the sheet needs drawing yet
   if (!desk) {       // no shader: a plain line of text does the same job
-    say('Break the seal<small>any key, click or button</small>', 'wait'); requestAnimationFrame(function poll() { if (padPressed()) press(null); if (waitResolve) requestAnimationFrame(poll); });
+    say(hasTouch ? 'Break the seal<small>tap anywhere</small>' : 'Break the seal<small>any key, click or button</small>', 'wait'); requestAnimationFrame(function poll() { if (padPressed()) press(null); if (waitResolve) requestAnimationFrame(poll); });
     await waitPress(); return;
   }
   await until(() => v.Prog > .985); go('stamp'); await until(() => phase === 'wait');
-  say('Break the seal<small>any key, click or button</small>', 'wait');
+  say(hasTouch ? 'Break the seal<small>tap anywhere</small>' : 'Break the seal<small>any key, click or button</small>', 'wait');
   const from = performance.now(); heldAtStart = null; const device = await waitPress(); const waited = (performance.now() - from) / 1000;
   if (device === 'pad') askForSound();
   storm(.62);
@@ -291,7 +293,7 @@ export async function ready() {
   await until(() => phase === 'write' || phase === 'read');
   if (phase === 'write') { try { marks.quill = G?.audio?.loop?.('letter.write', { gain: 1 }); } catch { /* silent */ } }
   await until(() => phase === 'read');
-  say('Let it burn<small>any key, click or button</small>', 'corner wait'); if (!marks.burnNow) await waitPress();
+  say(hasTouch ? 'Let it burn<small>tap anywhere</small>' : 'Let it burn<small>any key, click or button</small>', 'corner wait'); if (!marks.burnNow) await waitPress();
   if (G) { G.covered = false; await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }
   const key = marks.skipped !== undefined && v.Write < letter.end + 3.5 ? 'letterSkipped' : waited < .8 ? 'sealRushed' : waited > 9 ? 'sealPatient' : 'letterRead';
   remember(key);
